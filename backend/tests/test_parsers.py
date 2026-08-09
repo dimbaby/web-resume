@@ -5,6 +5,7 @@ from backend.tests.fixtures import SAMPLE_MARKDOWN, build_sample_docx
 def test_sample_markdown_is_structured_without_losing_core_content() -> None:
     parsed = parse_markdown(SAMPLE_MARKDOWN)
 
+    assert parsed.language == "zh"
     assert [section.title for section in parsed.sections[:2]] == ["教育经历", "项目经历"]
     assert len(parsed.sections) == 5
     project = next(section for section in parsed.sections if section.title == "项目经历")
@@ -19,6 +20,7 @@ def test_sample_markdown_is_structured_without_losing_core_content() -> None:
 def test_sample_docx_survives_corrupt_embedded_photo() -> None:
     parsed = parse_docx(build_sample_docx())
 
+    assert parsed.language == "zh"
     assert parsed.profile.name == "林安"
     assert parsed.profile.email == "lin.an@example.com"
     assert [section.title for section in parsed.sections] == [
@@ -34,6 +36,28 @@ def test_sample_docx_survives_corrupt_embedded_photo() -> None:
     assert len(skills.items) == 1
     assert any("照片无法读取" in warning for warning in parsed.warnings)
     assert parsed.photo_bytes is None
+
+
+def test_english_markdown_language_and_sections_are_detected() -> None:
+    parsed = parse_markdown(
+        """
+# Lin An
+Email: lin.an@example.com
+## Experience
+**Data Science Intern** 2025.06-2025.09
+*京东物流 | Supply Chain Analytics*
+- Built a demand forecasting pipeline and evaluated model stability.
+## Education
+**University of Example** 2023.09-2025.06
+- Master of Science in Statistics
+        """.encode()
+    )
+
+    assert parsed.language == "en"
+    assert [section.kind for section in parsed.sections] == [
+        "experience",
+        "education",
+    ]
 
 
 def test_unclassified_markdown_is_preserved_for_manual_confirmation() -> None:

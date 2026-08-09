@@ -43,6 +43,7 @@ def item(
 def create_resume(
     resume_id: str,
     *,
+    language: str = "zh",
     section_kind: str = "project",
     section_title: str = "项目经历",
     resume_item: dict[str, object] | None = None,
@@ -51,6 +52,7 @@ def create_resume(
         {
             "id": resume_id,
             "title": f"{resume_id} 简历",
+            "language": language,
             "sections": [
                 {
                     "id": f"{resume_id}-section",
@@ -133,6 +135,102 @@ def test_init_db_backfills_library_from_legacy_resume_data(
     assert entries[0].item.title[0].text == "示例大学"
 
 
+def test_init_db_adds_language_to_an_existing_library_table(
+    tmp_path, monkeypatch
+) -> None:
+    database_path = tmp_path / "legacy-library.sqlite3"
+    monkeypatch.setattr(db, "DB_PATH", database_path)
+    now = db.utcnow()
+    resume_item = item(
+        "english-item",
+        "Forecasting Project",
+        "Built a reproducible forecasting pipeline",
+    )
+    document = ResumeDocument.model_validate(
+        {
+            "id": "english-resume",
+            "title": "English Resume",
+            "language": "en",
+            "sections": [
+                {
+                    "id": "projects",
+                    "kind": "project",
+                    "title": "Projects",
+                    "items": [resume_item],
+                }
+            ],
+            "source": {"filename": "resume-en.md", "format": "md"},
+            "created_at": now,
+            "updated_at": now,
+        }
+    )
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE resumes (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, payload TEXT NOT NULL,
+                source_filename TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO resumes (
+                id, title, payload, source_filename, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                document.id,
+                document.title,
+                json.dumps(document.model_dump(mode="json"), ensure_ascii=False),
+                document.source.filename,
+                now.isoformat(),
+                now.isoformat(),
+            ),
+        )
+        connection.execute(
+            """
+            CREATE TABLE library_entries (
+                id TEXT PRIMARY KEY, content_hash TEXT NOT NULL UNIQUE,
+                section_kind TEXT NOT NULL, section_title TEXT NOT NULL,
+                item_payload TEXT NOT NULL, search_text TEXT NOT NULL,
+                source_resume_id TEXT NOT NULL, source_resume_title TEXT NOT NULL,
+                source_filename TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO library_entries (
+                id, content_hash, section_kind, section_title, item_payload,
+                search_text, source_resume_id, source_resume_title,
+                source_filename, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "legacy-entry",
+                "legacy-content-hash",
+                "project",
+                "Projects",
+                json.dumps(resume_item, ensure_ascii=False),
+                "forecasting project",
+                document.id,
+                document.title,
+                document.source.filename,
+                now.isoformat(),
+                now.isoformat(),
+            ),
+        )
+
+    db.init_db()
+
+    entries = db.list_library_entries()
+    assert len(entries) == 1
+    assert entries[0].language == "en"
+
+
 def test_library_deduplicates_exact_content_without_generated_ids(
     tmp_path, monkeypatch
 ) -> None:
@@ -171,6 +269,53 @@ def test_library_deduplicates_exact_content_without_generated_ids(
     assert len(db.list_library_entries()) == 2
 
 
+def test_library_keeps_languages_separate_and_filters_them(
+    tmp_path, monkeypatch
+) -> None:
+    configure_database(tmp_path, monkeypatch)
+    shared_item = item(
+        "shared-zh",
+        "Published Paper",
+        "Accepted by Applied Sciences",
+    )
+    create_resume("chinese", language="zh", resume_item=shared_item)
+    english_item = item(
+        "shared-en",
+        "Published Paper",
+        "Accepted by Applied Sciences",
+    )
+    create_resume("english", language="en", resume_item=english_item)
+
+    assert len(db.list_library_entries()) == 2
+    assert [entry.language for entry in db.list_library_entries(language="zh")] == [
+        "zh"
+    ]
+    assert [entry.language for entry in db.list_library_entries(language="en")] == [
+        "en"
+    ]
+
+
+def test_changing_resume_language_relabels_existing_library_snapshot(
+    tmp_path, monkeypatch
+) -> None:
+    configure_database(tmp_path, monkeypatch)
+    document = create_resume("language-correction", language="zh")
+    changed = document.model_copy(deep=True)
+    changed.language = "en"
+    changed.sections[0].items[0].bullets[0].content = [
+        RichTextSpan(text="This editor-only change must not enter the library.")
+    ]
+
+    db.save_resume(changed)
+
+    entries = db.list_library_entries()
+    assert len(entries) == 1
+    assert entries[0].language == "en"
+    assert entries[0].item.bullets[0].content[0].text == (
+        "使用 Gamma GLM 完成损失率建模"
+    )
+
+
 def test_library_api_searches_and_filters_snapshots(tmp_path, monkeypatch) -> None:
     configure_database(tmp_path, monkeypatch)
     create_resume("project")
@@ -189,6 +334,12 @@ def test_library_api_searches_and_filters_snapshots(tmp_path, monkeypatch) -> No
         education_entries = client.get(
             "/api/library", params={"query": "机器学习"}
         )
+        chinese_entries = client.get(
+            "/api/library", params={"language": "zh"}
+        )
+        invalid_language = client.get(
+            "/api/library", params={"language": "fr"}
+        )
         invalid_kind = client.get("/api/library", params={"kind": "unknown"})
 
     assert all_entries.status_code == 200
@@ -198,6 +349,8 @@ def test_library_api_searches_and_filters_snapshots(tmp_path, monkeypatch) -> No
     assert project_entries.json()[0]["section_kind"] == "project"
     assert education_entries.status_code == 200
     assert education_entries.json()[0]["item"]["title"][0]["text"] == "示例大学"
+    assert len(chinese_entries.json()) == 2
+    assert invalid_language.status_code == 422
     assert invalid_kind.status_code == 422
 
 

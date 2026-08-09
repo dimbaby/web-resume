@@ -80,6 +80,7 @@ const baseDocument: ResumeDocument = {
   id: "resume-1",
   revision: 1,
   title: "初始版本",
+  language: "zh",
   profile: {
     name: "示例用户",
     email: "sample@example.com",
@@ -126,6 +127,7 @@ const baseDocument: ResumeDocument = {
 
 const libraryEntry: LibraryEntry = {
   id: "library-entry-1",
+  language: "zh",
   section_kind: "project",
   section_title: "项目经历",
   item: {
@@ -246,6 +248,21 @@ describe("EditorPage reliability", () => {
       title: "第二次编辑",
       revision: 2,
     });
+  });
+
+  it("lets the user correct the resume language and autosaves it", async () => {
+    vi.useFakeTimers();
+    renderEditor();
+    await act(async () => undefined);
+
+    const language = screen.getByRole("combobox", { name: "简历语言" });
+    expect(language).toHaveValue("zh");
+    fireEvent.change(language, { target: { value: "en" } });
+    await act(() => vi.advanceTimersByTimeAsync(750));
+
+    expect(apiMock.save).toHaveBeenCalledWith(
+      expect.objectContaining({ language: "en" }),
+    );
   });
 
   it("flushes pending edits before returning to the library", async () => {

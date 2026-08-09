@@ -51,6 +51,7 @@ export type ResumeProfile = {
 export type TemplateStyle = "reference" | "ats" | "modern" | "compact" | "elegant";
 export type BulletStyle = "triangle" | "dot" | "dash" | "square" | "none";
 export type DensityPreset = "standard" | "compact" | "dense" | "custom";
+export type ResumeLanguage = "zh" | "en";
 
 export type ResumeDensity = {
   preset: DensityPreset;
@@ -73,6 +74,7 @@ export type ResumeDocument = {
   id: string;
   revision: number;
   title: string;
+  language: ResumeLanguage;
   profile: ResumeProfile;
   appearance: ResumeAppearance;
   sections: ResumeSection[];
@@ -87,6 +89,7 @@ export type ResumeSummary = {
   id: string;
   revision: number;
   title: string;
+  language: ResumeLanguage;
   source_filename: string;
   section_count: number;
   created_at: string;
@@ -96,6 +99,7 @@ export type ResumeSummary = {
 
 export type LibraryEntry = {
   id: string;
+  language: ResumeLanguage;
   section_kind: SectionKind;
   section_title: string;
   item: ResumeItem;

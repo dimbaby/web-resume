@@ -291,8 +291,39 @@ textarea {
   margin: 0 0 5px;
 }
 
+.resume-card-title-row {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.resume-card-title-row h3 {
+  min-width: 0;
+}
+
+.resume-language-badge {
+  background: #edf3f0;
+  border: 1px solid #d4e0da;
+  border-radius: 999px;
+  color: #47665a;
+  display: inline-flex;
+  flex: none;
+  font-size: 9px;
+  font-weight: 750;
+  line-height: 1;
+  padding: 4px 6px;
+  white-space: nowrap;
+}
+
+.resume-language-badge.language-en {
+  background: #eef2f7;
+  border-color: #d5ddea;
+  color: #52657e;
+}
+
 .resume-card-copy p,
-.resume-card-copy span {
+.resume-card-copy > span {
   color: var(--muted);
   font-size: 12px;
   margin: 0;
@@ -735,12 +766,20 @@ textarea {
 }
 
 .field-grid input,
+.field-grid select,
 .field-grid textarea,
 .item-editor input,
 .item-editor textarea {
   font-size: 13px;
   padding: 8px 9px;
   width: 100%;
+}
+
+.field-grid small {
+  color: #849089;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.4;
 }
 
 .field-grid textarea,
@@ -1490,6 +1529,41 @@ textarea {
   font-size: 11px;
   justify-content: space-between;
   padding: 9px 22px 0;
+}
+
+.content-library-language-status {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.library-language-toggle {
+  align-items: center;
+  color: #53665d;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 11px;
+  gap: 5px;
+}
+
+.library-language-toggle input {
+  accent-color: #376e5b;
+  height: 13px;
+  margin: 0;
+  width: 13px;
+}
+
+.library-card-badges {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.library-card-badges .library-kind-pill {
+  margin-bottom: 0;
 }
 
 .content-library-error,

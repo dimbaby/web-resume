@@ -25,6 +25,7 @@ from PIL import Image, UnidentifiedImageError
 
 from . import backup, db
 from .exporter import export_pdf
+from .language import ResumeLanguage
 from .parsers import parse_resume
 from .schemas import (
     DuplicateRequest,
@@ -127,9 +128,14 @@ def get_trash() -> list[ResumeSummary]:
 @app.get("/api/library", response_model=list[LibraryEntry])
 def get_library(
     kind: Optional[SectionKind] = Query(default=None),
+    language: Optional[ResumeLanguage] = Query(default=None),
     query: str = Query(default="", max_length=200),
 ) -> list[LibraryEntry]:
-    return db.list_library_entries(section_kind=kind, query=query)
+    return db.list_library_entries(
+        section_kind=kind,
+        language=language,
+        query=query,
+    )
 
 
 @app.get("/api/resumes/{resume_id}", response_model=ResumeDocument)
@@ -221,6 +227,7 @@ async def import_resume(file: UploadFile = File(...)) -> ResumeDocument:
         {
             "id": resume_id,
             "title": f"{title} - 基础版",
+            "language": parsed.language,
             "profile": parsed.profile,
             "sections": parsed.sections,
             "warnings": parsed.warnings,

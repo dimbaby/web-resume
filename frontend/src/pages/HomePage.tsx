@@ -12,6 +12,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { NameDialog } from "../components/NameDialog";
+import { resumeLanguageLabel } from "../resumeLanguage";
 import type { ResumeSummary } from "../types";
 import { formatTime } from "../utils";
 
@@ -282,7 +283,12 @@ export function HomePage() {
                     <FileText size={23} />
                   </div>
                   <div className="resume-card-copy">
-                    <h3>{resume.title}</h3>
+                    <div className="resume-card-title-row">
+                      <h3>{resume.title}</h3>
+                      <span className={`resume-language-badge language-${resume.language}`}>
+                        {resumeLanguageLabel(resume.language, true)}
+                      </span>
+                    </div>
                     <p>{resume.source_filename || "手动创建"}</p>
                     <span>
                       {resume.section_count} 个模块 · 更新于 {formatTime(resume.updated_at)}
@@ -333,7 +339,12 @@ export function HomePage() {
                     <FileText size={23} />
                   </div>
                   <div className="resume-card-copy">
-                    <h3>{resume.title}</h3>
+                    <div className="resume-card-title-row">
+                      <h3>{resume.title}</h3>
+                      <span className={`resume-language-badge language-${resume.language}`}>
+                        {resumeLanguageLabel(resume.language, true)}
+                      </span>
+                    </div>
                     <p>{resume.source_filename || "手动创建"}</p>
                     <span>移入回收站于 {formatTime(resume.updated_at)}</span>
                   </div>

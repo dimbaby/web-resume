@@ -5,6 +5,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
+from .language import ResumeLanguage, detect_resume_language, resume_payload_text
+
 
 class RichTextSpan(BaseModel):
     text: str
@@ -151,8 +153,22 @@ class ResumeAppearance(BaseModel):
 
 
 class ResumeDocument(BaseModel):
+    @model_validator(mode="before")
+    @classmethod
+    def infer_legacy_language(cls, value):
+        if isinstance(value, dict) and (
+            "language" not in value or value.get("language") in {None, ""}
+        ):
+            migrated = dict(value)
+            migrated["language"] = detect_resume_language(
+                resume_payload_text(migrated)
+            )
+            return migrated
+        return value
+
     id: str
     title: str
+    language: ResumeLanguage = "zh"
     profile: ResumeProfile = Field(default_factory=ResumeProfile)
     appearance: ResumeAppearance = Field(default_factory=ResumeAppearance)
     sections: list[ResumeSection] = Field(default_factory=list)
@@ -167,6 +183,7 @@ class ResumeDocument(BaseModel):
 class ResumeSummary(BaseModel):
     id: str
     title: str
+    language: ResumeLanguage = "zh"
     source_filename: str = ""
     section_count: int = 0
     revision: int = Field(default=0, ge=0)
@@ -177,6 +194,7 @@ class ResumeSummary(BaseModel):
 
 class LibraryEntry(BaseModel):
     id: str
+    language: ResumeLanguage = "zh"
     section_kind: SectionKind
     section_title: str
     item: ResumeItem

@@ -13,6 +13,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from .content_repair import repair_legacy_split_document
+from .language import ResumeLanguage, detect_resume_language
 from .schemas import (
     LibraryEntry,
     ResumeDocument,
@@ -95,6 +96,7 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS library_entries (
                 id TEXT PRIMARY KEY,
                 content_hash TEXT NOT NULL UNIQUE,
+                language TEXT NOT NULL DEFAULT 'zh',
                 section_kind TEXT NOT NULL,
                 section_title TEXT NOT NULL,
                 item_payload TEXT NOT NULL,
@@ -121,9 +123,19 @@ def init_db() -> None:
                 "UPDATE library_entries SET updated_at = created_at "
                 "WHERE updated_at IS NULL"
             )
+        if "language" not in library_columns:
+            connection.execute(
+                "ALTER TABLE library_entries "
+                "ADD COLUMN language TEXT NOT NULL DEFAULT 'zh'"
+            )
+            _migrate_library_languages(connection)
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_library_kind_created "
             "ON library_entries(section_kind, created_at DESC)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_library_language_kind_created "
+            "ON library_entries(language, section_kind, created_at DESC)"
         )
         if not library_table_exists:
             _sync_all_resumes_to_library(connection)
@@ -146,6 +158,7 @@ def _summary(document: ResumeDocument) -> ResumeSummary:
     return ResumeSummary(
         id=document.id,
         title=document.title,
+        language=document.language,
         source_filename=document.source.filename,
         section_count=len(document.sections),
         revision=document.revision,
@@ -176,8 +189,13 @@ def _item_identity_payload(item: ResumeItem) -> dict[str, Any]:
     return payload
 
 
-def _library_content_hash(section_kind: SectionKind, item: ResumeItem) -> str:
+def _library_content_hash(
+    section_kind: SectionKind,
+    item: ResumeItem,
+    language: ResumeLanguage,
+) -> str:
     identity = {
+        "language": language,
         "section_kind": section_kind,
         "item": _item_identity_payload(item),
     }
@@ -188,6 +206,48 @@ def _library_content_hash(section_kind: SectionKind, item: ResumeItem) -> str:
         separators=(",", ":"),
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _migrate_library_languages(connection: sqlite3.Connection) -> None:
+    language_by_resume: dict[str, ResumeLanguage] = {}
+    resume_rows = connection.execute(
+        "SELECT payload, revision, deleted_at FROM resumes"
+    ).fetchall()
+    for row in resume_rows:
+        document = _document_from_row(row)
+        language_by_resume[document.id] = document.language
+
+    rows = connection.execute(
+        "SELECT id, section_kind, section_title, item_payload, source_resume_id "
+        "FROM library_entries"
+    ).fetchall()
+    for row in rows:
+        item = ResumeItem.model_validate(json.loads(row["item_payload"]))
+        language = language_by_resume.get(row["source_resume_id"])
+        if language is None:
+            language = detect_resume_language(
+                "\n".join(
+                    [
+                        row["section_title"],
+                        _plain_text(item.title),
+                        _plain_text(item.subtitle),
+                        item.date,
+                        *(
+                            _plain_text(bullet.content)
+                            for bullet in item.bullets
+                        ),
+                    ]
+                )
+            )
+        connection.execute(
+            "UPDATE library_entries SET language = ?, content_hash = ? "
+            "WHERE id = ?",
+            (
+                language,
+                _library_content_hash(row["section_kind"], item, language),
+                row["id"],
+            ),
+        )
 
 
 def _library_search_text(
@@ -220,15 +280,16 @@ def _sync_document_to_library(
             cursor = connection.execute(
                 """
                 INSERT OR IGNORE INTO library_entries (
-                    id, content_hash, section_kind, section_title, item_payload,
+                    id, content_hash, language, section_kind, section_title, item_payload,
                     search_text, source_resume_id, source_resume_title,
                     source_filename, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     uuid4().hex,
-                    _library_content_hash(section.kind, item),
+                    _library_content_hash(section.kind, item, document.language),
+                    document.language,
                     section.kind,
                     section.title,
                     json.dumps(item.model_dump(mode="json"), ensure_ascii=False),
@@ -264,7 +325,7 @@ def refresh_library_entries(documents: list[ResumeDocument]) -> int:
         connection.execute("BEGIN IMMEDIATE")
         for document in documents:
             expected_hashes = {
-                _library_content_hash(section.kind, item)
+                _library_content_hash(section.kind, item, document.language)
                 for section in document.sections
                 for item in section.items
                 if _item_has_content(item)
@@ -288,6 +349,7 @@ def refresh_library_entries(documents: list[ResumeDocument]) -> int:
 def _library_entry_from_row(row: sqlite3.Row) -> LibraryEntry:
     return LibraryEntry(
         id=row["id"],
+        language=row["language"],
         section_kind=row["section_kind"],
         section_title=row["section_title"],
         item=ResumeItem.model_validate(json.loads(row["item_payload"])),
@@ -306,6 +368,7 @@ def _escape_like(value: str) -> str:
 def list_library_entries(
     *,
     section_kind: SectionKind | None = None,
+    language: ResumeLanguage | None = None,
     query: str = "",
 ) -> list[LibraryEntry]:
     conditions: list[str] = []
@@ -313,6 +376,9 @@ def list_library_entries(
     if section_kind is not None:
         conditions.append("section_kind = ?")
         parameters.append(section_kind)
+    if language is not None:
+        conditions.append("language = ?")
+        parameters.append(language)
     normalized_query = unicodedata.normalize("NFKC", query.strip()).casefold()
     if normalized_query:
         conditions.append("search_text LIKE ? ESCAPE '\\'")
@@ -320,7 +386,7 @@ def list_library_entries(
     where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
     with connect() as connection:
         rows = connection.execute(
-            "SELECT id, section_kind, section_title, item_payload, "
+            "SELECT id, language, section_kind, section_title, item_payload, "
             "source_resume_id, source_resume_title, source_filename, created_at, "
             "updated_at "
             f"FROM library_entries{where} ORDER BY created_at DESC, id DESC",
@@ -346,6 +412,43 @@ def _check_revision(
     if expected_revision != current_revision:
         raise RevisionConflictError(
             resume_id, expected_revision, current_revision
+        )
+
+
+def _sync_library_source_language(
+    connection: sqlite3.Connection,
+    document: ResumeDocument,
+) -> None:
+    rows = connection.execute(
+        "SELECT id, language, section_kind, item_payload "
+        "FROM library_entries WHERE source_resume_id = ?",
+        (document.id,),
+    ).fetchall()
+    for row in rows:
+        if row["language"] == document.language:
+            continue
+        item = ResumeItem.model_validate(json.loads(row["item_payload"]))
+        content_hash = _library_content_hash(
+            row["section_kind"], item, document.language
+        )
+        duplicate = connection.execute(
+            "SELECT id FROM library_entries WHERE content_hash = ? AND id != ?",
+            (content_hash, row["id"]),
+        ).fetchone()
+        if duplicate is not None:
+            connection.execute(
+                "DELETE FROM library_entries WHERE id = ?", (row["id"],)
+            )
+            continue
+        connection.execute(
+            "UPDATE library_entries SET language = ?, content_hash = ?, "
+            "updated_at = ? WHERE id = ?",
+            (
+                document.language,
+                content_hash,
+                document.updated_at.isoformat(),
+                row["id"],
+            ),
         )
 
 
@@ -376,6 +479,7 @@ def _write_document(
         row = _select_row(connection, document.id)
         current = int(row["revision"]) if row is not None else previous_revision
         raise RevisionConflictError(document.id, previous_revision, current)
+    _sync_library_source_language(connection, document)
 
 
 def save_resume(

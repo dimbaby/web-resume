@@ -7,6 +7,7 @@ const document: ResumeDocument = {
   id: "resume-1",
   revision: 1,
   title: "测试简历",
+  language: "zh",
   profile: {
     name: "张三",
     email: "test@example.com",
@@ -176,5 +177,27 @@ describe("ResumePreview", () => {
     expect(container.querySelector(".resume-bullet")?.textContent).toContain(
       "核心 \u00a0模型 \u00a0\u00a0结果",
     );
+  });
+
+  it("uses English typography hooks and contact labels for English resumes", () => {
+    const { container } = render(
+      <ResumePreview
+        document={{
+          ...document,
+          language: "en",
+          profile: {
+            ...document.profile,
+            name: "Lin An",
+          },
+        }}
+      />,
+    );
+
+    const article = container.querySelector(".resume-content");
+    expect(article).toHaveClass("resume-language-en");
+    expect(article).toHaveAttribute("lang", "en");
+    expect(container).toHaveTextContent("Email: test@example.com");
+    expect(container).toHaveTextContent("Phone: 13800000000");
+    expect(container).not.toHaveTextContent("邮箱：");
   });
 });

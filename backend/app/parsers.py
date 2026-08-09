@@ -11,6 +11,7 @@ from uuid import uuid4
 from lxml import etree
 from markdown_it import MarkdownIt
 
+from .language import ResumeLanguage, detect_resume_language
 from .schemas import (
     ResumeBullet,
     ResumeItem,
@@ -341,6 +342,7 @@ def split_title_date(spans: list[RichTextSpan]) -> tuple[list[RichTextSpan], str
 
 @dataclass
 class ParsedResume:
+    language: ResumeLanguage = "zh"
     profile: ResumeProfile = field(default_factory=ResumeProfile)
     sections: list[ResumeSection] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -493,7 +495,7 @@ def parse_markdown(data: bytes) -> ParsedResume:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = data.decode("gb18030")
-    result = ParsedResume()
+    result = ParsedResume(language=detect_resume_language(text))
     current_section: ResumeSection | None = None
     current_item: ResumeItem | None = None
     unresolved: list[list[RichTextSpan]] = []
@@ -790,6 +792,17 @@ def parse_docx(data: bytes) -> ParsedResume:
                     peripheral_image_parts.append(part_label)
     except (zipfile.BadZipFile, KeyError, etree.XMLSyntaxError) as exc:
         raise ValueError(f"无法解析 DOCX：{exc}") from exc
+
+    result.language = detect_resume_language(
+        "\n".join(
+            [
+                *(paragraph.text for paragraph in paragraphs),
+                *(paragraph.text for paragraph in peripheral_paragraphs),
+                *(plain(value) for value in textbox_values),
+                *(plain(value) for value in peripheral_textbox_values),
+            ]
+        )
+    )
 
     current_section: ResumeSection | None = None
     current_item: ResumeItem | None = None

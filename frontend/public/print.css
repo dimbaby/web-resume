@@ -45,6 +45,24 @@ em .resume-cjk-text {
   text-align: center;
 }
 
+.resume-language-en,
+.resume-language-en .resume-name,
+.resume-language-en .resume-section-title {
+  font-family: "Times New Roman", Arial, sans-serif;
+}
+
+.resume-language-en.resume-template-ats,
+.resume-language-en.resume-template-ats .resume-name,
+.resume-language-en.resume-template-ats .resume-section-title {
+  font-family: Arial, "Helvetica Neue", sans-serif;
+}
+
+.resume-language-en.resume-template-elegant,
+.resume-language-en.resume-template-elegant .resume-name,
+.resume-language-en.resume-template-elegant .resume-section-title {
+  font-family: Georgia, "Times New Roman", serif;
+}
+
 .resume-contact {
   display: flex;
   justify-content: center;

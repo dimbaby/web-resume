@@ -16,6 +16,7 @@ const document: ResumeDocument = {
   id: "resume-1",
   revision: 0,
   title: "导入版本",
+  language: "zh",
   profile: {
     name: "林安",
     email: "lin.an@example.com",
@@ -91,6 +92,10 @@ describe("ImportReviewPage", () => {
     fireEvent.change(textarea, {
       target: { value: "已校正的 **项目说明**" },
     });
+    expect(screen.getByRole("combobox", { name: "简历语言" })).toHaveValue("zh");
+    fireEvent.change(screen.getByRole("combobox", { name: "简历语言" }), {
+      target: { value: "en" },
+    });
     fireEvent.change(screen.getByRole("combobox", { name: "目标模块" }), {
       target: { value: "project" },
     });
@@ -99,6 +104,7 @@ describe("ImportReviewPage", () => {
 
     await waitFor(() => expect(apiMock.save).toHaveBeenCalledOnce());
     const saved = apiMock.save.mock.calls[0][0] as ResumeDocument;
+    expect(saved.language).toBe("en");
     expect(saved.warnings).toEqual([]);
     expect(saved.sections.some((section) => section.kind === "unresolved")).toBe(false);
     expect(saved.sections[0].items[0].bullets[0].content).toEqual([

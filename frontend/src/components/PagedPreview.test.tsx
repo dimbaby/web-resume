@@ -17,6 +17,7 @@ const resumeDocument: ResumeDocument = {
   id: "resume-density",
   revision: 1,
   title: "密度分页测试",
+  language: "zh",
   profile: { name: "林安", email: "", phone: "", photo_url: "" },
   appearance: {
     template: "reference",

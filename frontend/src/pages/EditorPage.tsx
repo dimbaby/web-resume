@@ -27,6 +27,7 @@ import {
   makeDensityPreset,
   normalizeAppearance,
 } from "../printLayout";
+import { RESUME_LANGUAGE_OPTIONS } from "../resumeLanguage";
 import type {
   BulletStyle,
   DensityPreset,
@@ -35,6 +36,7 @@ import type {
   ResumeAppearance,
   ResumeDensity,
   ResumeItem,
+  ResumeLanguage,
   ResumeSection,
   TemplateStyle,
 } from "../types";
@@ -767,6 +769,26 @@ export function EditorPage() {
               />
             </div>
             <div className="field-grid">
+              <label>
+                简历语言
+                <select
+                  aria-label="简历语言"
+                  value={document.language}
+                  onChange={(event) =>
+                    replaceDocument((current) => ({
+                      ...current,
+                      language: event.target.value as ResumeLanguage,
+                    }))
+                  }
+                >
+                  {RESUME_LANGUAGE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <small>内容库会默认只显示同语言的条目。</small>
+              </label>
               <label>
                 姓名
                 <input

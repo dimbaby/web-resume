@@ -1,6 +1,7 @@
 import { BookOpen, Files, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { bulletFingerprint, itemFingerprint } from "../contentLibrary";
+import { resumeLanguageLabel } from "../resumeLanguage";
 import type {
   LibraryEntry,
   ResumeBullet,
@@ -77,9 +78,17 @@ export function ContentLibraryDialog({
       : undefined;
   const initialKind =
     targetSection?.kind && targetSection.kind !== "custom" ? targetSection.kind : "all";
-  const availableVersions = useMemo(
+  const [showOtherLanguages, setShowOtherLanguages] = useState(false);
+  const otherVersions = useMemo(
     () => versions.filter((version) => version.id !== document.id),
     [document.id, versions],
+  );
+  const availableVersions = useMemo(
+    () =>
+      otherVersions.filter(
+        (version) => showOtherLanguages || version.language === document.language,
+      ),
+    [document.language, otherVersions, showOtherLanguages],
   );
   const versionEntries = useMemo(
     () =>
@@ -93,6 +102,7 @@ export function ContentLibraryDialog({
             source_resume_id: version.id,
             source_resume_title: version.title,
             source_filename: version.source.filename,
+            language: version.language,
             created_at: version.created_at,
             updated_at: version.updated_at,
           })),
@@ -114,10 +124,28 @@ export function ContentLibraryDialog({
       setSelectedVersionId(availableVersions[0]?.id ?? "");
     }
   }, [availableVersions, selectedVersionId]);
-  const sourceEntries =
+  const sourceEntries = useMemo(
+    () =>
+      sourceMode === "library"
+        ? entries.filter(
+            (entry) => showOtherLanguages || entry.language === document.language,
+          )
+        : versionEntries.filter(
+            (entry) => entry.source_resume_id === selectedVersionId,
+          ),
+    [
+      document.language,
+      entries,
+      selectedVersionId,
+      showOtherLanguages,
+      sourceMode,
+      versionEntries,
+    ],
+  );
+  const hasOtherLanguageContent =
     sourceMode === "library"
-      ? entries
-      : versionEntries.filter((entry) => entry.source_resume_id === selectedVersionId);
+      ? entries.some((entry) => entry.language !== document.language)
+      : otherVersions.some((version) => version.language !== document.language);
   const filteredEntries = useMemo(
     () =>
       sourceEntries.filter((entry) => {
@@ -176,7 +204,7 @@ export function ContentLibraryDialog({
               {availableVersions.length === 0 && <option value="">暂无其他版本</option>}
               {availableVersions.map((version) => (
                 <option key={version.id} value={version.id}>
-                  {version.title}
+                  [{resumeLanguageLabel(version.language, true)}] {version.title}
                 </option>
               ))}
             </select>
@@ -210,7 +238,22 @@ export function ContentLibraryDialog({
         </div>
 
         <div className="content-library-status-row">
-          <span>{loading ? "正在读取…" : `${filteredEntries.length} 个可用条目`}</span>
+          <div className="content-library-language-status">
+            <span>{loading ? "正在读取…" : `${filteredEntries.length} 个可用条目`}</span>
+            <span className={`resume-language-badge language-${document.language}`}>
+              当前：{resumeLanguageLabel(document.language, true)}
+            </span>
+            {hasOtherLanguageContent && (
+              <label className="library-language-toggle">
+                <input
+                  type="checkbox"
+                  checked={showOtherLanguages}
+                  onChange={(event) => setShowOtherLanguages(event.target.checked)}
+                />
+                显示其他语言内容
+              </label>
+            )}
+          </div>
           <span>
             {sourceMode === "library"
               ? "内容库独立保存，当前版本删除内容不会影响这里。"
@@ -235,8 +278,16 @@ export function ContentLibraryDialog({
             availableVersions.length === 0 && (
               <div className="content-library-empty">
                 <Files size={24} />
-                <strong>没有其他简历版本</strong>
-                <span>可以先在版本库复制一份简历，再从版本间选择内容。</span>
+                <strong>
+                  {otherVersions.length > 0
+                    ? `没有其他${resumeLanguageLabel(document.language, true)}简历版本`
+                    : "没有其他简历版本"}
+                </strong>
+                <span>
+                  {otherVersions.length > 0
+                    ? "当前只显示同语言版本；也可以勾选“显示其他语言内容”。"
+                    : "可以先在版本库复制一份简历，再从版本间选择内容。"}
+                </span>
               </div>
             )}
           {!loading && !error && filteredEntries.length === 0 && (
@@ -244,7 +295,11 @@ export function ContentLibraryDialog({
               <div className="content-library-empty">
                 <BookOpen size={24} />
                 <strong>没有符合条件的内容</strong>
-                <span>可以清除搜索、切换模块，或选择其他简历版本。</span>
+                <span>
+                  {hasOtherLanguageContent && !showOtherLanguages
+                    ? "当前只显示同语言内容；也可以勾选“显示其他语言内容”。"
+                    : "可以清除搜索、切换模块，或选择其他简历版本。"}
+                </span>
               </div>
             ) : null
           )}
@@ -261,7 +316,12 @@ export function ContentLibraryDialog({
               <article className="content-library-card" key={entry.id}>
                 <div className="content-library-card-header">
                   <div>
-                    <span className="library-kind-pill">{entry.section_title}</span>
+                    <div className="library-card-badges">
+                      <span className="library-kind-pill">{entry.section_title}</span>
+                      <span className={`resume-language-badge language-${entry.language}`}>
+                        {resumeLanguageLabel(entry.language, true)}
+                      </span>
+                    </div>
                     <h3>{title}</h3>
                     <p>
                       {[plain(entry.item.subtitle).trim(), entry.item.date]

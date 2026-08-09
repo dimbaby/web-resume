@@ -3,6 +3,7 @@ import { ArrowLeft, Check, FileWarning, Trash2 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { RESUME_LANGUAGE_OPTIONS } from "../resumeLanguage";
 import type { ResumeDocument } from "../types";
 import { inlineMarkdownSource, parseInlineMarkdown } from "../utils";
 
@@ -195,6 +196,26 @@ export function ImportReviewPage() {
               )}
             </div>
             <div className="field-grid">
+              <label>
+                简历语言
+                <select
+                  aria-label="简历语言"
+                  value={document.language}
+                  onChange={(event) =>
+                    setDocument({
+                      ...document,
+                      language: event.target.value as ResumeDocument["language"],
+                    })
+                  }
+                >
+                  {RESUME_LANGUAGE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <small>已根据正文自动识别；如有误，请在这里修正。</small>
+              </label>
               <label>
                 姓名
                 <input

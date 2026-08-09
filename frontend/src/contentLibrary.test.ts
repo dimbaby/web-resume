@@ -38,6 +38,7 @@ function makeDocument(item: ResumeItem): ResumeDocument {
     id: "resume-1",
     revision: 1,
     title: "当前简历",
+    language: "zh",
     profile: { name: "测试用户", email: "", phone: "", photo_url: "" },
     appearance: {
       template: "reference",
@@ -71,6 +72,7 @@ function makeDocument(item: ResumeItem): ResumeDocument {
 function makeEntry(item = sourceItem): LibraryEntry {
   return {
     id: "entry-1",
+    language: "zh",
     section_kind: "project",
     section_title: "项目经历",
     item,

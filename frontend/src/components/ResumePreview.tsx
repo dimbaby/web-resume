@@ -50,16 +50,23 @@ export function ResumePreview({ document }: { document: ResumeDocument }) {
   const appearance = normalizeAppearance(document.appearance);
   return (
     <article
-      className={`resume-content resume-template-${appearance.template} resume-bullet-${appearance.bullet_style} resume-density-${appearance.density.preset}`}
+      className={`resume-content resume-language-${document.language} resume-template-${appearance.template} resume-bullet-${appearance.bullet_style} resume-density-${appearance.density.preset}`}
       data-density-preset={appearance.density.preset}
       style={makeResumeLayoutStyle(appearance, Boolean(profile.photo_url))}
+      lang={document.language === "en" ? "en" : "zh-CN"}
       aria-label={`${document.title} 预览`}
     >
       <header className={`resume-header${profile.photo_url ? " has-photo" : ""}`}>
-        <h1 className="resume-name">{profile.name || "姓名"}</h1>
+        <h1 className="resume-name">
+          {profile.name || (document.language === "en" ? "Name" : "姓名")}
+        </h1>
         <div className="resume-contact">
-          {profile.email && <span>邮箱：{profile.email}</span>}
-          {profile.phone && <span>电话：{profile.phone}</span>}
+          {profile.email && (
+            <span>{document.language === "en" ? "Email: " : "邮箱："}{profile.email}</span>
+          )}
+          {profile.phone && (
+            <span>{document.language === "en" ? "Phone: " : "电话："}{profile.phone}</span>
+          )}
         </div>
         {profile.photo_url && (
           <div className="resume-photo-frame">

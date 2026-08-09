@@ -4,6 +4,7 @@ import type {
   LibraryEntry,
   ResumeDocument,
   ResumeItem,
+  ResumeLanguage,
   SectionKind,
 } from "../types";
 import { ContentLibraryDialog } from "./ContentLibraryDialog";
@@ -24,6 +25,7 @@ const document: ResumeDocument = {
   id: "resume-1",
   revision: 1,
   title: "当前简历",
+  language: "zh",
   profile: { name: "测试用户", email: "", phone: "", photo_url: "" },
   appearance: {
     template: "reference",
@@ -72,9 +74,11 @@ function makeEntry(
   kind: SectionKind,
   sectionTitle: string,
   item: ResumeItem,
+  language: ResumeLanguage = "zh",
 ): LibraryEntry {
   return {
     id,
+    language,
     section_kind: kind,
     section_title: sectionTitle,
     item,
@@ -124,6 +128,31 @@ function renderItemDialog(
 }
 
 describe("ContentLibraryDialog search and filters", () => {
+  it("shows the current language by default and can reveal other languages", () => {
+    const englishEntry = makeEntry(
+      "english-entry",
+      "project",
+      "Projects",
+      makeItem("english-item", "English Project", [
+        { id: "english-bullet", text: "Built a forecasting pipeline" },
+      ]),
+      "en",
+    );
+    renderItemDialog([technicalEntry, englishEntry]);
+
+    expect(screen.getByRole("heading", { name: "C++ 引擎" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "English Project" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "显示其他语言内容" }));
+
+    expect(screen.getByRole("heading", { name: "English Project" })).toBeInTheDocument();
+    expect(
+      screen.getByText("English", { selector: ".resume-language-badge" }),
+    ).toBeInTheDocument();
+  });
+
   it("searches C++, C#, .NET, Chinese, and consecutive spaces as literal text", () => {
     renderItemDialog();
     const search = screen.getByRole("textbox", { name: "搜索个人内容库" });
@@ -262,5 +291,29 @@ describe("ContentLibraryDialog actions", () => {
     );
 
     expect(screen.queryByRole("button", { name: "个人内容库" })).not.toBeInTheDocument();
+  });
+
+  it("hides other-language resume versions until explicitly requested", () => {
+    const englishVersion: ResumeDocument = {
+      ...structuredClone(document),
+      id: "english-version",
+      title: "English Version",
+      language: "en",
+      source: { filename: "resume-en.md", format: "md" },
+    };
+    renderItemDialog([], {
+      versions: [englishVersion],
+      sourceMode: "versions",
+    });
+
+    expect(screen.getByText("没有其他中文简历版本")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "显示其他语言内容" }));
+
+    expect(screen.getByRole("combobox", { name: "选择简历版本" })).toHaveValue(
+      "english-version",
+    );
+    expect(
+      screen.getByRole("option", { name: "[English] English Version" }),
+    ).toBeInTheDocument();
   });
 });
