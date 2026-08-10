@@ -98,6 +98,9 @@ describe("SectionEditor", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "展开模块" }));
     expect(screen.getByDisplayValue("示例大学")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "折叠条目：示例大学" }),
+    ).toHaveTextContent("收起");
 
     fireEvent.click(
       screen.getByRole("button", { name: "折叠条目：示例大学" }),
@@ -107,6 +110,9 @@ describe("SectionEditor", () => {
     expect(
       screen.getByRole("button", { name: "展开条目：示例大学" }),
     ).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.getByRole("button", { name: "展开条目：示例大学" }),
+    ).toHaveTextContent("展开");
     expect(onChange).not.toHaveBeenCalled();
 
     fireEvent.click(
