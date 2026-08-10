@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { useDialogFocus } from "./useDialogFocus";
 
 type Props = {
   title: string;
@@ -19,6 +20,7 @@ export function NameDialog({
 }: Props) {
   const [value, setValue] = useState(initialValue);
   const [error, setError] = useState("");
+  const dialogRef = useDialogFocus<HTMLFormElement>(onCancel);
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -33,10 +35,12 @@ export function NameDialog({
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={onCancel}>
       <form
+        ref={dialogRef}
         className="modal-card"
         role="dialog"
         aria-modal="true"
         aria-labelledby="name-dialog-title"
+        tabIndex={-1}
         onMouseDown={(event) => event.stopPropagation()}
         onSubmit={submit}
       >
@@ -45,7 +49,9 @@ export function NameDialog({
         <label>
           版本名称
           <input
-            autoFocus
+            data-dialog-initial-focus
+            name="resume-version-name"
+            autoComplete="off"
             value={value}
             onChange={(event) => {
               setValue(event.target.value);
@@ -53,7 +59,11 @@ export function NameDialog({
             }}
           />
         </label>
-        {error && <span className="modal-field-error">{error}</span>}
+        {error && (
+          <span className="modal-field-error" role="alert">
+            {error}
+          </span>
+        )}
         <div className="modal-actions">
           <button type="button" className="secondary-button" onClick={onCancel}>
             取消

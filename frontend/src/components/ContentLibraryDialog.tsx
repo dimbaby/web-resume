@@ -9,6 +9,7 @@ import type {
   SectionKind,
 } from "../types";
 import { plain } from "../utils";
+import { useDialogFocus } from "./useDialogFocus";
 
 export type ContentLibraryTarget =
   | { mode: "item"; sectionId: string }
@@ -79,6 +80,7 @@ export function ContentLibraryDialog({
   const initialKind =
     targetSection?.kind && targetSection.kind !== "custom" ? targetSection.kind : "all";
   const [showOtherLanguages, setShowOtherLanguages] = useState(false);
+  const dialogRef = useDialogFocus<HTMLElement>(onClose);
   const otherVersions = useMemo(
     () => versions.filter((version) => version.id !== document.id),
     [document.id, versions],
@@ -162,12 +164,19 @@ export function ContentLibraryDialog({
       : plain(targetItem?.title ?? []) || "当前条目";
 
   return (
-    <div className="modal-backdrop content-library-backdrop">
+    <div
+      className="modal-backdrop content-library-backdrop"
+      role="presentation"
+      onMouseDown={onClose}
+    >
       <section
+        ref={dialogRef}
         className="content-library-dialog"
         role="dialog"
         aria-modal="true"
         aria-label="内容选择"
+        tabIndex={-1}
+        onMouseDown={(event) => event.stopPropagation()}
       >
         <header className="content-library-header">
           <div className="content-library-title">
@@ -212,6 +221,7 @@ export function ContentLibraryDialog({
           <label className="library-search-field">
             <Search size={15} />
             <input
+              data-dialog-initial-focus
               value={query}
               aria-label={
                 sourceMode === "library" ? "搜索个人内容库" : "搜索其他简历版本"
@@ -262,14 +272,18 @@ export function ContentLibraryDialog({
         </div>
 
         {error && (
-          <div className="content-library-error">
+          <div className="content-library-error" role="alert">
             <span>{error}</span>
             <button type="button" className="text-button compact" onClick={onRetry}>
               重试
             </button>
           </div>
         )}
-        {notice && <div className="content-library-notice">{notice}</div>}
+        {notice && (
+          <div className="content-library-notice" role="status" aria-live="polite">
+            {notice}
+          </div>
+        )}
 
         <div className="content-library-list">
           {!loading &&
