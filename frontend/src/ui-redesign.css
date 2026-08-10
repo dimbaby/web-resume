@@ -290,3 +290,252 @@ summary:focus-visible,
     background: #fff;
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Home: a quiet document archive, not a dashboard.                           */
+/* -------------------------------------------------------------------------- */
+
+body {
+  min-width: 0;
+}
+
+.home-page {
+  margin: 0 auto;
+  max-width: 1160px;
+  min-height: 100vh;
+  padding: 38px 48px 80px;
+}
+
+.home-header {
+  align-items: end;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--ui-line-strong);
+  border-radius: 0;
+  box-shadow: none;
+  display: grid;
+  gap: var(--ui-space-5);
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 22px 0 32px;
+}
+
+.home-header h1 {
+  color: var(--ui-ink);
+  font-family: var(--ui-font-display);
+  font-size: clamp(32px, 3.2vw, 42px);
+  font-weight: 700;
+  letter-spacing: 0.015em;
+  line-height: 1.25;
+  margin: 0;
+  max-width: 760px;
+  text-wrap: balance;
+}
+
+.home-header p {
+  color: var(--ui-muted);
+  font-size: 13px;
+  line-height: 1.7;
+  margin: 12px 0 0;
+}
+
+.home-header-actions {
+  align-items: center;
+  display: flex;
+  gap: var(--ui-space-2);
+}
+
+.library-section {
+  margin-top: 34px;
+}
+
+.section-label-row {
+  align-items: end;
+  border-bottom: 1px solid var(--ui-line-strong);
+  display: flex;
+  justify-content: space-between;
+  padding-bottom: 11px;
+}
+
+.section-label-row h2 {
+  color: var(--ui-ink);
+  font-family: var(--ui-font-display);
+  font-size: 23px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.resume-grid {
+  background: rgba(255, 254, 251, 0.58);
+  border-bottom: 1px solid var(--ui-line);
+  display: grid;
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 0;
+}
+
+.resume-card {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--ui-line);
+  border-radius: 0;
+  box-shadow: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  overflow: visible;
+  transition: background-color 140ms ease;
+}
+
+.resume-card:last-child {
+  border-bottom: 0;
+}
+
+.resume-card:hover {
+  background: rgba(255, 254, 251, 0.9);
+  border-color: var(--ui-line);
+  box-shadow: none;
+  transform: none;
+}
+
+.resume-card:focus-within {
+  background: var(--ui-surface-strong);
+  box-shadow: inset 3px 0 0 var(--ui-accent);
+}
+
+.resume-card-main {
+  align-items: center;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  min-height: 78px;
+  padding: 14px 10px 14px 12px;
+  text-align: left;
+}
+
+.resume-card-icon {
+  background: var(--ui-accent-soft);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-accent);
+  height: 40px;
+  width: 40px;
+}
+
+.resume-card-copy h3 {
+  font-size: 15px;
+  font-weight: 720;
+  line-height: 1.35;
+  margin: 0 0 4px;
+}
+
+.resume-card-title-row {
+  gap: 7px;
+}
+
+.resume-card-copy p,
+.resume-card-copy > span {
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+
+.resume-card-copy span {
+  margin-top: 5px;
+}
+
+.resume-card-arrow {
+  color: var(--ui-accent);
+  font-size: 17px;
+  opacity: 0.68;
+}
+
+.resume-card-actions {
+  gap: 1px;
+  padding: 0 12px 0 4px;
+}
+
+.resume-card-actions .icon-button {
+  height: 34px;
+  min-width: 34px;
+}
+
+.resume-language-badge {
+  background: transparent;
+  border: 1px solid var(--ui-line);
+  color: #52645c;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 3px 6px;
+}
+
+.resume-language-badge.language-en {
+  background: transparent;
+  border-color: #ccd3dc;
+  color: #52657a;
+}
+
+.trash-section {
+  margin-top: 42px;
+}
+
+.trash-section .resume-grid {
+  background: rgba(241, 238, 231, 0.62);
+}
+
+.trash-card-main {
+  opacity: 0.72;
+}
+
+.empty-library {
+  background: rgba(255, 254, 251, 0.62);
+  border: 1px dashed var(--ui-line-strong);
+  border-radius: var(--ui-radius-md);
+  color: var(--ui-muted);
+  margin-top: 16px;
+  min-height: 210px;
+}
+
+.home-page > .error-banner,
+.home-page > .notice-banner {
+  margin-top: 18px;
+}
+
+@media (max-width: 900px) {
+  .home-page {
+    padding: 24px 22px 60px;
+  }
+
+  .home-header {
+    align-items: start;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-header-actions {
+    flex-wrap: wrap;
+  }
+
+  .home-header h1 {
+    font-size: 31px;
+  }
+}
+
+@media (max-width: 620px) {
+  .home-page {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .home-header-actions .primary-button {
+    flex: 1 1 100%;
+  }
+
+  .resume-card-main {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .resume-card-arrow {
+    display: none;
+  }
+
+  .resume-card-actions {
+    align-items: flex-start;
+    padding-top: 17px;
+  }
+}
