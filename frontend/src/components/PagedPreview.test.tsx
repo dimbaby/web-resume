@@ -1,4 +1,4 @@
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResumeDocument } from "../types";
 import { PagedPreview, waitForImages } from "./PagedPreview";
@@ -88,5 +88,15 @@ describe("waitForImages", () => {
       "margin: 14mm 15mm",
     );
     await waitFor(() => expect(onPageCount).toHaveBeenCalledWith(1));
+  });
+
+  it("applies preview zoom outside the printable resume content", () => {
+    previewMock.mockResolvedValue({ total: 1 });
+
+    render(<PagedPreview document={resumeDocument} zoom={0.75} />);
+
+    expect(screen.getByText("林安").closest(".paged-preview")).toHaveStyle({
+      "--preview-zoom": "0.75",
+    });
   });
 });

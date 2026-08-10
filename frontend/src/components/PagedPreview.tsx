@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Previewer } from "pagedjs";
 import { makePageStylesheet } from "../printLayout";
 import type { ResumeDocument } from "../types";
@@ -6,6 +6,7 @@ import { ResumePreview } from "./ResumePreview";
 
 type Props = {
   document: ResumeDocument;
+  zoom?: number;
   onPageCount?: (count: number) => void;
   onReady?: () => void;
 };
@@ -42,7 +43,7 @@ export async function waitForImages(container: HTMLElement) {
   });
 }
 
-export function PagedPreview({ document, onPageCount, onReady }: Props) {
+export function PagedPreview({ document, zoom = 1, onPageCount, onReady }: Props) {
   const sourceRef = useRef<HTMLDivElement>(null);
   const targetRef = useRef<HTMLDivElement>(null);
   const runRef = useRef(0);
@@ -90,7 +91,10 @@ export function PagedPreview({ document, onPageCount, onReady }: Props) {
   }, [document, onPageCount, onReady]);
 
   return (
-    <div className="paged-preview">
+    <div
+      className="paged-preview"
+      style={{ "--preview-zoom": String(zoom) } as CSSProperties}
+    >
       <div className="paged-source" ref={sourceRef} aria-hidden="true">
         <ResumePreview document={document} />
       </div>

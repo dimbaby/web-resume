@@ -30,9 +30,15 @@ vi.mock("../api", () => {
 });
 
 vi.mock("../components/PagedPreview", () => ({
-  PagedPreview: ({ onPageCount }: { onPageCount?: (count: number) => void }) => {
+  PagedPreview: ({
+    zoom,
+    onPageCount,
+  }: {
+    zoom?: number;
+    onPageCount?: (count: number) => void;
+  }) => {
     useEffect(() => onPageCount?.(1), [onPageCount]);
-    return <div data-testid="preview" />;
+    return <div data-testid="preview" data-zoom={zoom} />;
   },
 }));
 
@@ -421,6 +427,27 @@ describe("EditorPage reliability", () => {
         }),
       }),
     );
+  });
+
+  it("zooms only the preview with controls and a trackpad pinch wheel event", async () => {
+    renderEditor();
+    await screen.findByDisplayValue("初始版本");
+
+    expect(screen.getByTestId("preview")).toHaveAttribute("data-zoom", "1");
+    fireEvent.click(screen.getByRole("button", { name: "缩小预览" }));
+    expect(screen.getByTestId("preview")).toHaveAttribute("data-zoom", "0.9");
+    expect(screen.getByRole("button", { name: "恢复预览到 100%" })).toHaveTextContent(
+      "90%",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "恢复预览到 100%" }));
+    expect(screen.getByTestId("preview")).toHaveAttribute("data-zoom", "1");
+
+    const previewRegion = screen.getByRole("region", { name: "简历预览区域" });
+    fireEvent.wheel(previewRegion, { ctrlKey: false, deltaY: 20 });
+    expect(screen.getByTestId("preview")).toHaveAttribute("data-zoom", "1");
+    fireEvent.wheel(previewRegion, { ctrlKey: true, deltaY: 10 });
+    expect(screen.getByTestId("preview")).toHaveAttribute("data-zoom", "0.9");
   });
 
   it("marks advanced density adjustments as custom and saves the latest value", async () => {

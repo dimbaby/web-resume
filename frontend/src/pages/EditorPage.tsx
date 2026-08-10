@@ -5,6 +5,7 @@ import {
   Copy,
   Download,
   ImagePlus,
+  Minus,
   Plus,
   RotateCcw,
   Trash2,
@@ -43,6 +44,15 @@ import type {
 import { plain, uid } from "../utils";
 
 type SaveState = "saved" | "saving" | "error";
+
+const PREVIEW_ZOOM_MIN = 0.5;
+const PREVIEW_ZOOM_MAX = 1.5;
+const PREVIEW_ZOOM_STEP = 0.1;
+
+function clampPreviewZoom(value: number) {
+  const clamped = Math.min(PREVIEW_ZOOM_MAX, Math.max(PREVIEW_ZOOM_MIN, value));
+  return Math.round(clamped * 100) / 100;
+}
 
 type UndoAction =
   | { kind: "section"; index: number; section: ResumeSection }
@@ -185,6 +195,7 @@ export function EditorPage() {
   const [document, setDocument] = useState<RevisionedResumeDocument | null>(null);
   const [undo, setUndo] = useState<UndoAction | null>(null);
   const [pageCount, setPageCount] = useState(0);
+  const [previewZoom, setPreviewZoom] = useState(1);
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [loadError, setLoadError] = useState("");
   const [operationError, setOperationError] = useState("");
@@ -206,10 +217,25 @@ export function EditorPage() {
   const savePromiseRef = useRef<Promise<RevisionedResumeDocument | null> | null>(null);
   const blockingOperationRef = useRef<Promise<void> | null>(null);
   const photoRef = useRef<HTMLInputElement>(null);
+  const previewPanelRef = useRef<HTMLElement>(null);
+  const previewZoomRef = useRef(1);
+  const gestureStartZoomRef = useRef(1);
+
+  function changePreviewZoom(value: number | ((current: number) => number)) {
+    setPreviewZoom((current) => {
+      const next = clampPreviewZoom(
+        typeof value === "function" ? value(current) : value,
+      );
+      previewZoomRef.current = next;
+      return next;
+    });
+  }
 
   useEffect(() => {
     let cancelled = false;
     loadedRef.current = false;
+    previewZoomRef.current = 1;
+    setPreviewZoom(1);
     setLoadError("");
     setOperationError("");
     const load = async () => {
@@ -245,6 +271,40 @@ export function EditorPage() {
       cancelled = true;
     };
   }, [id]);
+
+  useEffect(() => {
+    const panel = previewPanelRef.current;
+    if (!panel || !document) return;
+
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      changePreviewZoom((current) => current * Math.exp(-event.deltaY * 0.01));
+    };
+    const onGestureStart = (event: Event) => {
+      event.preventDefault();
+      gestureStartZoomRef.current = previewZoomRef.current;
+    };
+    const onGestureChange = (event: Event) => {
+      event.preventDefault();
+      const scale = (event as Event & { scale?: number }).scale;
+      if (typeof scale === "number" && Number.isFinite(scale)) {
+        changePreviewZoom(gestureStartZoomRef.current * scale);
+      }
+    };
+    const onGestureEnd = (event: Event) => event.preventDefault();
+
+    panel.addEventListener("wheel", onWheel, { passive: false });
+    panel.addEventListener("gesturestart", onGestureStart, { passive: false });
+    panel.addEventListener("gesturechange", onGestureChange, { passive: false });
+    panel.addEventListener("gestureend", onGestureEnd, { passive: false });
+    return () => {
+      panel.removeEventListener("wheel", onWheel);
+      panel.removeEventListener("gesturestart", onGestureStart);
+      panel.removeEventListener("gesturechange", onGestureChange);
+      panel.removeEventListener("gestureend", onGestureEnd);
+    };
+  }, [document?.id]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -1179,29 +1239,75 @@ export function EditorPage() {
           </button>
         </aside>
 
-        <section className="preview-panel">
+        <section
+          ref={previewPanelRef}
+          className="preview-panel"
+          aria-label="简历预览区域"
+        >
           <div className="preview-meta">
             <div>
               <span className="eyebrow">LIVE A4 PREVIEW</span>
               <strong>实时成品预览</strong>
             </div>
-            <span
-              className={`page-pill${
-                pageCount === 1 ? " success" : pageCount > 2 ? " danger" : pageCount > 1 ? " warning" : ""
-              }`}
-              role="status"
-              aria-live="polite"
-            >
-              {pageCount === 1
-                ? "1 页 · 单页完成"
-                : pageCount === 2
-                  ? "2 页 · 超出单页"
-                  : pageCount > 2
-                    ? `${pageCount} 页 · 建议精简`
-                    : "– 页"}
-            </span>
+            <div className="preview-meta-actions">
+              <div
+                className="preview-zoom-control"
+                role="group"
+                aria-label="预览缩放"
+                title="在右侧预览中双指捏合，或按住 Control 滚动缩放"
+              >
+                <button
+                  type="button"
+                  aria-label="缩小预览"
+                  disabled={previewZoom <= PREVIEW_ZOOM_MIN}
+                  onClick={() =>
+                    changePreviewZoom((current) => current - PREVIEW_ZOOM_STEP)
+                  }
+                >
+                  <Minus size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="preview-zoom-value"
+                  aria-label="恢复预览到 100%"
+                  title="恢复 100%"
+                  onClick={() => changePreviewZoom(1)}
+                >
+                  {Math.round(previewZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  aria-label="放大预览"
+                  disabled={previewZoom >= PREVIEW_ZOOM_MAX}
+                  onClick={() =>
+                    changePreviewZoom((current) => current + PREVIEW_ZOOM_STEP)
+                  }
+                >
+                  <Plus size={14} />
+                </button>
+              </div>
+              <span
+                className={`page-pill${
+                  pageCount === 1 ? " success" : pageCount > 2 ? " danger" : pageCount > 1 ? " warning" : ""
+                }`}
+                role="status"
+                aria-live="polite"
+              >
+                {pageCount === 1
+                  ? "1 页 · 单页完成"
+                  : pageCount === 2
+                    ? "2 页 · 超出单页"
+                    : pageCount > 2
+                      ? `${pageCount} 页 · 建议精简`
+                      : "– 页"}
+              </span>
+            </div>
           </div>
-          <PagedPreview document={document} onPageCount={setPageCount} />
+          <PagedPreview
+            document={document}
+            zoom={previewZoom}
+            onPageCount={setPageCount}
+          />
         </section>
       </div>
     </main>
