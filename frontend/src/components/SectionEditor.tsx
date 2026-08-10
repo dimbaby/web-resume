@@ -185,6 +185,9 @@ export function SectionEditor({
             title={collapsed ? "展开条目" : "折叠条目，方便拖动排序"}
             onClick={() => toggleItemCollapsed(item.id)}
           >
+            <span className="item-toggle-label">
+              {collapsed ? "展开" : "收起"}
+            </span>
             <ChevronDown size={16} />
           </button>
           <button

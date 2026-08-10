@@ -644,7 +644,11 @@ export function EditorPage() {
             replaceDocument((current) => ({ ...current, title: event.target.value }))
           }
         />
-        <div className={`save-status ${saveState}`}>
+        <div
+          className={`save-status ${saveState}`}
+          role="status"
+          aria-live="polite"
+        >
           {saveState === "saved" && <Check size={14} />}
           {saveState === "saving" ? "正在保存" : saveState === "error" ? "保存失败" : "已保存"}
         </div>
@@ -666,9 +670,13 @@ export function EditorPage() {
         </button>
       </header>
 
-      {operationError && <div className="floating-error">{operationError}</div>}
+      {operationError && (
+        <div className="floating-error" role="alert">
+          {operationError}
+        </div>
+      )}
       {undo && (
-        <div className="undo-toast">
+        <div className="undo-toast" role="status" aria-live="polite">
           内容已删除
           <button
             type="button"
@@ -1181,6 +1189,8 @@ export function EditorPage() {
               className={`page-pill${
                 pageCount === 1 ? " success" : pageCount > 2 ? " danger" : pageCount > 1 ? " warning" : ""
               }`}
+              role="status"
+              aria-live="polite"
             >
               {pageCount === 1
                 ? "1 页 · 单页完成"

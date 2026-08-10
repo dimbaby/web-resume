@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import {
   DndContext,
+  KeyboardSensor,
   PointerSensor,
   closestCenter,
   useSensor,
@@ -10,6 +11,7 @@ import {
 import {
   SortableContext,
   arrayMove,
+  sortableKeyboardCoordinates,
   verticalListSortingStrategy,
   useSortable,
 } from "@dnd-kit/sortable";
@@ -64,6 +66,7 @@ export function SortableList<T extends WithId>({
 }: SortableListProps<T>) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
   function onDragEnd(event: DragEndEvent) {
@@ -86,4 +89,3 @@ export function SortableList<T extends WithId>({
     </DndContext>
   );
 }
-
