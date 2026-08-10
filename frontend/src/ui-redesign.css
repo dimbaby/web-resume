@@ -423,11 +423,13 @@ body {
   font-size: 15px;
   font-weight: 720;
   line-height: 1.35;
-  margin: 0 0 4px;
+  margin: 0;
 }
 
 .resume-card-title-row {
+  align-items: center;
   gap: 7px;
+  margin-bottom: 4px;
 }
 
 .resume-card-copy p,
@@ -436,7 +438,7 @@ body {
   font-size: 11px;
 }
 
-.resume-card-copy span {
+.resume-card-copy > span {
   margin-top: 5px;
 }
 
@@ -457,12 +459,17 @@ body {
 }
 
 .resume-language-badge {
+  align-self: center;
   background: transparent;
   border: 1px solid var(--ui-line);
   color: #52645c;
   font-size: 9px;
   font-weight: 700;
   padding: 3px 6px;
+}
+
+.resume-card-title-row .resume-language-badge {
+  margin-top: 0;
 }
 
 .resume-language-badge.language-en {
