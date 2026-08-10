@@ -22,9 +22,51 @@
 
 ## 英文简历
 
-应用不调用外部翻译服务。可以先使用自己选择的 Agent 将中文简历等结构翻译为英文 Markdown，再导入并完成编辑、排版和 PDF 导出。
+应用不调用外部翻译服务。推荐先使用自己选择的翻译工具或 Agent，把完整中文 Markdown 简历翻译成结构对应的英文 Markdown，再作为一份新的简历导入。
 
-中文和英文简历作为独立版本保存；内容库会按语言区分条目。英文预览和导出会使用适合英文简历的字体及联系方式标签。
+### 推荐流程
+
+1. 从内容最完整的中文 Markdown 简历开始，不要从已经大幅删减的岗位版本开始翻译。
+2. 翻译时保留 Markdown 层级、条目顺序、日期、项目名称和要点数量，不增加未经确认的经历、指标或技术细节。
+3. 将翻译得到的 `.md` 文件导入应用。在导入确认页检查姓名、联系方式、模块归类和“简历语言”；识别不正确时手动选择 `English resume`。
+4. 使用类似 `Name - English - Company - Role` 的名称保存英文版本，避免与中文岗位版本混淆。
+5. 在编辑页参考已经调整好的中文版，继续增删条目、修改措辞、调整顺序和版面密度，最后导出英文 PDF。
+
+适合解析的英文 Markdown 示例：
+
+```markdown
+# Lin An
+Email: lin.an@example.com | Phone: +86 138 0000 0000
+
+## Education
+**University of Example** 2023.09–2025.06
+*Master of Science in Statistics*
+- Core coursework: Statistical Learning, Database Systems, Data Structures
+
+## Projects
+**Resume Document Workbench** 2026.03–2026.07
+*Product Design and Full-stack Development*
+- Built a local workflow covering import, review, structured editing, and A4 PDF export
+- Added reusable content libraries, version snapshots, autosave, and three-level reordering
+
+## Skills
+**Tools and Technologies**
+- TypeScript, React, Python, FastAPI, SQLite, Git
+```
+
+可以把下面的约束附在翻译提示词中：
+
+```text
+将这份中文 Markdown 简历翻译为英文。严格保留原有 Markdown 标题层级、模块顺序、条目数量、日期和 bullet 对应关系；只翻译文字，不新增或夸大事实、指标、职责和技术栈；保留专有名词及可验证的数字；输出完整 Markdown，不要添加解释。
+```
+
+### 中英文内容如何保存
+
+- 中文和英文简历是互不影响的独立版本，修改其中一份不会自动改动另一份。
+- 个人内容库和跨版本选择默认只显示与当前简历相同语言的内容，避免把中文条目误加到英文简历。
+- 需要对照时可以勾选“显示其他语言内容”，但加入的内容只会被复制，不会自动翻译或与原版本保持同步。
+- 英文预览和导出会使用适合英文简历的字体和 `Email`、`Phone` 联系方式标签。
+- 后续更新双语内容时，建议先修改事实来源版本，再在另一语言版本中同步相同条目并重新检查措辞。
 
 ## 运行要求
 
