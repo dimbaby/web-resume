@@ -131,14 +131,22 @@ export function ImportReviewPage() {
   if (error && !document) {
     return (
       <main className="center-state">
-        <div className="error-banner">{error}</div>
+        <div className="error-banner" role="alert">
+          {error}
+        </div>
         <button type="button" className="text-button" onClick={() => navigate("/")}>
           返回版本库
         </button>
       </main>
     );
   }
-  if (!document) return <main className="center-state">正在检查导入结果…</main>;
+  if (!document) {
+    return (
+      <main className="center-state" role="status" aria-live="polite">
+        正在检查导入结果…
+      </main>
+    );
+  }
 
   const unresolved = document.sections.find((section) => section.kind === "unresolved");
 
@@ -168,7 +176,11 @@ export function ImportReviewPage() {
         </button>
       </header>
 
-      {error && <div className="error-banner">{error}</div>}
+      {error && (
+        <div className="error-banner" role="alert">
+          {error}
+        </div>
+      )}
       {cancelOpen && (
         <ConfirmDialog
           title="放弃本次导入？"
