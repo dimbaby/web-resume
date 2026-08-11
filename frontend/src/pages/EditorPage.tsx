@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Check,
   Copy,
+  ChevronUp,
   Download,
   ImagePlus,
   Minus,
@@ -779,6 +780,7 @@ export function EditorPage() {
             setLibraryNotice("");
           }}
           onRetry={() => void openContentLibrary(libraryTarget, contentSourceMode)}
+          onSourceModeChange={(mode) => void openContentLibrary(libraryTarget, mode)}
           onAddItem={addItemFromLibrary}
           onAddBullet={addBulletFromLibrary}
         />
@@ -1144,13 +1146,27 @@ export function EditorPage() {
                   条目标题与正文字号过于接近，建议至少保留 0.8 pt 的层级差。
                 </p>
               )}
-              <button
-                type="button"
-                className="text-button compact density-reset"
-                onClick={() => applyDensityPreset("standard")}
-              >
-                恢复标准密度
-              </button>
+              <div className="density-footer-actions">
+                <button
+                  type="button"
+                  className="text-button compact density-reset"
+                  onClick={() => applyDensityPreset("standard")}
+                >
+                  恢复标准密度
+                </button>
+                <button
+                  type="button"
+                  className="icon-button inline-collapse-button"
+                  aria-label="从底部收起高级排版"
+                  title="收起高级排版"
+                  onClick={(event) => {
+                    const details = event.currentTarget.closest("details");
+                    if (details) details.open = false;
+                  }}
+                >
+                  <ChevronUp size={15} />
+                </button>
+              </div>
             </details>
             <label className="styled-select-field">
               要点符号
@@ -1206,16 +1222,6 @@ export function EditorPage() {
                 onOpenItemVersions={() =>
                   void openContentLibrary(
                     { mode: "item", sectionId: section.id },
-                    "versions",
-                  )
-                }
-                onOpenBulletVersions={(itemId) =>
-                  void openContentLibrary(
-                    {
-                      mode: "bullet",
-                      sectionId: section.id,
-                      itemId,
-                    },
                     "versions",
                   )
                 }

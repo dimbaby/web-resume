@@ -28,6 +28,7 @@ type Props = {
   notice: string;
   onClose: () => void;
   onRetry: () => void;
+  onSourceModeChange: (mode: ContentSourceMode) => void;
   onAddItem: (entry: LibraryEntry) => void;
   onAddBullet: (entry: LibraryEntry, bullet: ResumeBullet) => void;
 };
@@ -69,6 +70,7 @@ export function ContentLibraryDialog({
   notice,
   onClose,
   onRetry,
+  onSourceModeChange,
   onAddItem,
   onAddBullet,
 }: Props) {
@@ -196,6 +198,29 @@ export function ContentLibraryDialog({
             <X size={19} />
           </button>
         </header>
+
+        {target.mode === "bullet" && (
+          <div className="content-source-switch" role="group" aria-label="选择内容来源">
+            <button
+              type="button"
+              aria-pressed={sourceMode === "library"}
+              onClick={() =>
+                sourceMode !== "library" && onSourceModeChange("library")
+              }
+            >
+              <BookOpen size={15} /> 个人内容库
+            </button>
+            <button
+              type="button"
+              aria-pressed={sourceMode === "versions"}
+              onClick={() =>
+                sourceMode !== "versions" && onSourceModeChange("versions")
+              }
+            >
+              <Files size={15} /> 其他简历版本
+            </button>
+          </div>
+        )}
 
         <div
           className={

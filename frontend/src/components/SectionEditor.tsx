@@ -2,9 +2,11 @@ import { useState, type ReactNode } from "react";
 import {
   BookOpen,
   ChevronDown,
+  ChevronUp,
   ChevronsDown,
   ChevronsUp,
   Files,
+  List,
   Plus,
   Trash2,
 } from "lucide-react";
@@ -28,7 +30,6 @@ type Props = {
   onOpenItemLibrary: () => void;
   onOpenBulletLibrary: (itemId: string) => void;
   onOpenItemVersions: () => void;
-  onOpenBulletVersions: (itemId: string) => void;
 };
 
 function emptyItem(): ResumeItem {
@@ -57,7 +58,6 @@ export function SectionEditor({
   onOpenItemLibrary,
   onOpenBulletLibrary,
   onOpenItemVersions,
-  onOpenBulletVersions,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [collapsedItemIds, setCollapsedItemIds] = useState<Set<string>>(
@@ -136,30 +136,33 @@ export function SectionEditor({
     );
   }
 
-  function renderStyleControls(
+  function renderInlineStyleControls(
     label: string,
     style: TextStyle,
     onChange: (style: TextStyle) => void,
   ) {
     return (
-      <div className="format-controls" aria-label={`${label}样式`}>
-        <span>{label}</span>
-        <label>
-          <input
-            type="checkbox"
-            checked={style.bold}
-            onChange={(event) => onChange({ ...style, bold: event.target.checked })}
-          />
-          加粗
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={style.italic}
-            onChange={(event) => onChange({ ...style, italic: event.target.checked })}
-          />
-          斜体
-        </label>
+      <div className="inline-format-controls" role="group" aria-label={`${label}字体格式`}>
+        <button
+          type="button"
+          className="format-toggle-button"
+          aria-label={`${label}加粗`}
+          aria-pressed={style.bold}
+          title={`${style.bold ? "取消" : "启用"}${label}加粗`}
+          onClick={() => onChange({ ...style, bold: !style.bold })}
+        >
+          <strong aria-hidden="true">B</strong>
+        </button>
+        <button
+          type="button"
+          className="format-toggle-button"
+          aria-label={`${label}斜体`}
+          aria-pressed={style.italic}
+          title={`${style.italic ? "取消" : "启用"}${label}斜体`}
+          onClick={() => onChange({ ...style, italic: !style.italic })}
+        >
+          <em aria-hidden="true">I</em>
+        </button>
       </div>
     );
   }
@@ -169,12 +172,14 @@ export function SectionEditor({
     const subtitleStyle = item.subtitle_style ?? { bold: false, italic: true };
     const itemTitle = plain(item.title).trim() || "未命名条目";
     const collapsed = collapsedItemIds.has(item.id);
+    const titleInputId = `item-title-${item.id}`;
+    const dateInputId = `item-date-${item.id}`;
+    const subtitleInputId = `item-subtitle-${item.id}`;
     return (
       <div className={collapsed ? "item-editor collapsed" : "item-editor"}>
         <div className="item-editor-heading">
           {itemHandle}
           <div className="item-editor-identity">
-            <span className="hierarchy-chip item-level-chip">条目层</span>
             <strong title={itemTitle}>{itemTitle}</strong>
           </div>
           <button
@@ -202,9 +207,21 @@ export function SectionEditor({
         {!collapsed && (
           <>
             <div className="field-grid two-columns">
-              <label>
-                名称
+              <div className="field-control item-title-control">
+                <div className="field-label-row">
+                  <label className="field-label" htmlFor={titleInputId}>
+                    名称
+                  </label>
+                  {renderInlineStyleControls("主标题", titleStyle, (style) =>
+                    updateItem({
+                      ...item,
+                      title_style: style,
+                      title: styleRichText(item.title, style),
+                    }),
+                  )}
+                </div>
                 <textarea
+                  id={titleInputId}
                   value={inlineMarkdownSource(item.title, titleStyle)}
                   rows={2}
                   placeholder="如：车险纯保费建模项目"
@@ -216,19 +233,36 @@ export function SectionEditor({
                     })
                   }
                 />
-              </label>
-              <label>
-                时间
+              </div>
+              <div className="field-control item-date-control">
+                <div className="field-label-row">
+                  <label className="field-label" htmlFor={dateInputId}>
+                    时间
+                  </label>
+                </div>
                 <input
+                  id={dateInputId}
                   value={item.date}
                   placeholder="2025.12-2026.01"
                   onChange={(event) => updateItem({ ...item, date: event.target.value })}
                 />
-              </label>
+              </div>
             </div>
-            <label>
-              单位、角色或副标题
+            <div className="field-control item-subtitle-control">
+              <div className="field-label-row">
+                <label className="field-label" htmlFor={subtitleInputId}>
+                  副标题（单位/角色等）
+                </label>
+                {renderInlineStyleControls("副标题", subtitleStyle, (style) =>
+                  updateItem({
+                    ...item,
+                    subtitle_style: style,
+                    subtitle: styleRichText(item.subtitle, style),
+                  }),
+                )}
+              </div>
               <textarea
+                id={subtitleInputId}
                 value={inlineMarkdownSource(item.subtitle, subtitleStyle)}
                 rows={2}
                 placeholder="如：广义线性模型课程报告"
@@ -240,25 +274,9 @@ export function SectionEditor({
                         event.target.value,
                         subtitleStyle,
                       ),
-                    })
-                  }
+                  })
+                }
               />
-            </label>
-            <div className="format-control-row">
-              {renderStyleControls("主标题", titleStyle, (style) =>
-                updateItem({
-                  ...item,
-                  title_style: style,
-                  title: styleRichText(item.title, style),
-                }),
-              )}
-              {renderStyleControls("副标题", subtitleStyle, (style) =>
-                updateItem({
-                  ...item,
-                  subtitle_style: style,
-                  subtitle: styleRichText(item.subtitle, style),
-                }),
-              )}
             </div>
             <section
               className="bullet-editor-group"
@@ -266,7 +284,7 @@ export function SectionEditor({
             >
               <div className="bullet-group-heading">
                 <div>
-                  <span className="hierarchy-chip bullet-level-chip">要点层</span>
+                  <List size={14} aria-hidden="true" />
                   <strong>内容要点</strong>
                 </div>
                 <span>{item.bullets.length} 条 · 支持 **加粗** / *斜体*</span>
@@ -299,14 +317,16 @@ export function SectionEditor({
                   className="text-button compact hierarchy-action library-action-button"
                   onClick={() => onOpenBulletLibrary(item.id)}
                 >
-                  <BookOpen size={14} /> 从库中选择要点
+                  <BookOpen size={14} /> 选择已有要点
                 </button>
                 <button
                   type="button"
-                  className="text-button compact hierarchy-action version-action-button"
-                  onClick={() => onOpenBulletVersions(item.id)}
+                  className="icon-button inline-collapse-button"
+                  aria-label={`从底部收起条目：${itemTitle}`}
+                  title="收起条目"
+                  onClick={() => toggleItemCollapsed(item.id)}
                 >
-                  <Files size={14} /> 从其他版本选择要点
+                  <ChevronUp size={15} />
                 </button>
               </div>
             </section>
@@ -370,7 +390,6 @@ export function SectionEditor({
           />
           <div className="section-library-actions">
             <div className="section-action-copy">
-              <span className="hierarchy-chip item-level-chip">条目层</span>
               <div>
                 <strong>添加完整条目</strong>
                 <small>包含名称、时间、副标题和内容要点</small>
@@ -399,6 +418,15 @@ export function SectionEditor({
                 onClick={onOpenItemVersions}
               >
                 <Files size={15} /> 从其他版本选择条目
+              </button>
+              <button
+                type="button"
+                className="icon-button inline-collapse-button"
+                aria-label="从底部收起模块"
+                title="收起模块"
+                onClick={() => setExpanded(false)}
+              >
+                <ChevronUp size={15} />
               </button>
             </div>
           </div>

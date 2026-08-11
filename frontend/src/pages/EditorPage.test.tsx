@@ -55,7 +55,6 @@ vi.mock("../components/SectionEditor", () => ({
     onOpenItemLibrary,
     onOpenBulletLibrary,
     onOpenItemVersions,
-    onOpenBulletVersions,
   }: any) => (
     <div>
       <button type="button" onClick={onOpenItemLibrary}>
@@ -69,9 +68,6 @@ vi.mock("../components/SectionEditor", () => ({
           <span>{item.title[0]?.text}</span>
           <button type="button" onClick={() => onOpenBulletLibrary(item.id)}>
             打开要点内容库
-          </button>
-          <button type="button" onClick={() => onOpenBulletVersions(item.id)}>
-            打开其他版本要点
           </button>
           <button type="button" onClick={() => onDeleteItem(item.id)}>
             删除测试条目
@@ -448,6 +444,20 @@ describe("EditorPage reliability", () => {
     expect(screen.getByTestId("preview")).toHaveAttribute("data-zoom", "1");
     fireEvent.wheel(previewRegion, { ctrlKey: true, deltaY: 10 });
     expect(screen.getByTestId("preview")).toHaveAttribute("data-zoom", "0.9");
+  });
+
+  it("collapses the advanced layout panel from its bottom action", async () => {
+    renderEditor();
+    await screen.findByDisplayValue("初始版本");
+
+    const details = screen.getByText("高级排版", { selector: "summary span" })
+      .closest("details");
+    expect(details).not.toBeNull();
+    fireEvent.click(details!.querySelector("summary") as HTMLElement);
+    expect(details).toHaveAttribute("open");
+
+    fireEvent.click(screen.getByRole("button", { name: "从底部收起高级排版" }));
+    expect(details).not.toHaveAttribute("open");
   });
 
   it("marks advanced density adjustments as custom and saves the latest value", async () => {

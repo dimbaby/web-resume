@@ -35,7 +35,6 @@ describe("SectionEditor", () => {
         onOpenItemLibrary={vi.fn()}
         onOpenBulletLibrary={vi.fn()}
         onOpenItemVersions={vi.fn()}
-        onOpenBulletVersions={vi.fn()}
       />,
     );
 
@@ -50,7 +49,6 @@ describe("SectionEditor", () => {
     const onOpenItemLibrary = vi.fn();
     const onOpenBulletLibrary = vi.fn();
     const onOpenItemVersions = vi.fn();
-    const onOpenBulletVersions = vi.fn();
     render(
       <SectionEditor
         section={section}
@@ -62,21 +60,18 @@ describe("SectionEditor", () => {
         onOpenItemLibrary={onOpenItemLibrary}
         onOpenBulletLibrary={onOpenBulletLibrary}
         onOpenItemVersions={onOpenItemVersions}
-        onOpenBulletVersions={onOpenBulletVersions}
       />,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "展开模块" }));
     fireEvent.click(screen.getByRole("button", { name: "从库中添加条目" }));
-    fireEvent.click(screen.getByRole("button", { name: "从库中选择要点" }));
+    fireEvent.click(screen.getByRole("button", { name: "选择已有要点" }));
     fireEvent.click(screen.getByRole("button", { name: "从其他版本选择条目" }));
-    fireEvent.click(screen.getByRole("button", { name: "从其他版本选择要点" }));
 
     expect(onOpenItemLibrary).toHaveBeenCalledOnce();
     expect(onOpenBulletLibrary).toHaveBeenCalledOnce();
     expect(onOpenBulletLibrary).toHaveBeenCalledWith("school");
     expect(onOpenItemVersions).toHaveBeenCalledOnce();
-    expect(onOpenBulletVersions).toHaveBeenCalledWith("school");
   });
 
   it("collapses an item into a compact row without changing resume data", () => {
@@ -92,7 +87,6 @@ describe("SectionEditor", () => {
         onOpenItemLibrary={vi.fn()}
         onOpenBulletLibrary={vi.fn()}
         onOpenItemVersions={vi.fn()}
-        onOpenBulletVersions={vi.fn()}
       />,
     );
 
@@ -121,6 +115,38 @@ describe("SectionEditor", () => {
     expect(screen.getByDisplayValue("示例大学")).toBeInTheDocument();
   });
 
+  it("collapses long items and modules from their bottom actions", () => {
+    const onChange = vi.fn();
+    render(
+      <SectionEditor
+        section={section}
+        handle={<span>handle</span>}
+        onChange={onChange}
+        onDeleteSection={vi.fn()}
+        onDeleteItem={vi.fn()}
+        onDeleteBullet={vi.fn()}
+        onOpenItemLibrary={vi.fn()}
+        onOpenBulletLibrary={vi.fn()}
+        onOpenItemVersions={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "展开模块" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "从底部收起条目：示例大学" }),
+    );
+    expect(screen.queryByDisplayValue("示例大学")).not.toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "展开条目：示例大学" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "从底部收起模块" }));
+    expect(screen.queryByDisplayValue("示例大学")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "展开模块" })).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("collapses and expands all items in a section with one action", () => {
     render(
       <SectionEditor
@@ -133,7 +159,6 @@ describe("SectionEditor", () => {
         onOpenItemLibrary={vi.fn()}
         onOpenBulletLibrary={vi.fn()}
         onOpenItemVersions={vi.fn()}
-        onOpenBulletVersions={vi.fn()}
       />,
     );
 
@@ -151,6 +176,59 @@ describe("SectionEditor", () => {
     expect(
       screen.getByRole("button", { name: "折叠条目：示例大学" }),
     ).toBeInTheDocument();
+  });
+
+  it("toggles title formatting from compact controls beside each field label", () => {
+    const onChange = vi.fn();
+    render(
+      <SectionEditor
+        section={section}
+        handle={<span>handle</span>}
+        onChange={onChange}
+        onDeleteSection={vi.fn()}
+        onDeleteItem={vi.fn()}
+        onDeleteBullet={vi.fn()}
+        onOpenItemLibrary={vi.fn()}
+        onOpenBulletLibrary={vi.fn()}
+        onOpenItemVersions={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "展开模块" }));
+    expect(screen.getByRole("button", { name: "主标题加粗" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "主标题斜体" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByRole("button", { name: "副标题斜体" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "主标题加粗" }));
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        items: [
+          expect.objectContaining({
+            title_style: { bold: false, italic: false },
+          }),
+        ],
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "副标题斜体" }));
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        items: [
+          expect.objectContaining({
+            subtitle_style: { bold: false, italic: false },
+          }),
+        ],
+      }),
+    );
   });
 
   it("edits inline Markdown while preserving rich spans and technical symbols", () => {
@@ -183,7 +261,6 @@ describe("SectionEditor", () => {
         onOpenItemLibrary={vi.fn()}
         onOpenBulletLibrary={vi.fn()}
         onOpenItemVersions={vi.fn()}
-        onOpenBulletVersions={vi.fn()}
       />,
     );
 

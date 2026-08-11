@@ -119,6 +119,7 @@ function renderItemDialog(
     notice: "",
     onClose: vi.fn(),
     onRetry: vi.fn(),
+    onSourceModeChange: vi.fn(),
     onAddItem: vi.fn(),
     onAddBullet: vi.fn(),
     ...overrides,
@@ -170,7 +171,7 @@ describe("ContentLibraryDialog search and filters", () => {
   it("defaults to the destination module and lets the user switch module filters", () => {
     renderItemDialog();
 
-    expect(screen.queryByRole("button", { name: "其他简历版本" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "选择内容来源" })).not.toBeInTheDocument();
     expect(
       screen.queryByRole("combobox", { name: "选择简历版本" }),
     ).not.toBeInTheDocument();
@@ -220,6 +221,7 @@ describe("ContentLibraryDialog actions", () => {
       ]),
     );
     const onAddBullet = vi.fn();
+    const onSourceModeChange = vi.fn();
     render(
       <ContentLibraryDialog
         document={document}
@@ -230,6 +232,7 @@ describe("ContentLibraryDialog actions", () => {
         notice=""
         onClose={vi.fn()}
         onRetry={vi.fn()}
+        onSourceModeChange={onSourceModeChange}
         onAddItem={vi.fn()}
         onAddBullet={onAddBullet}
       />,
@@ -248,6 +251,18 @@ describe("ContentLibraryDialog actions", () => {
     fireEvent.click(addButton as HTMLButtonElement);
     expect(onAddBullet).toHaveBeenCalledOnce();
     expect(onAddBullet).toHaveBeenCalledWith(entry, entry.item.bullets[1]);
+
+    expect(screen.getByRole("button", { name: "个人内容库" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "其他简历版本" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "其他简历版本" }));
+    expect(onSourceModeChange).toHaveBeenCalledOnce();
+    expect(onSourceModeChange).toHaveBeenCalledWith("versions");
   });
 
   it("browses a selected resume version separately from the personal library", () => {
@@ -290,7 +305,7 @@ describe("ContentLibraryDialog actions", () => {
       }),
     );
 
-    expect(screen.queryByRole("button", { name: "个人内容库" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "选择内容来源" })).not.toBeInTheDocument();
   });
 
   it("hides other-language resume versions until explicitly requested", () => {
