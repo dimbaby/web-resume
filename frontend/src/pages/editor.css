@@ -145,7 +145,9 @@
 .item-list-editor > .sortable-row:has(.collapsed) + .sortable-row { margin-top: 7px; }
 .item-editor:focus-within .item-editor-heading { background: var(--primary); }
 .item-editor:focus-within :is(.item-editor-identity strong, .item-summary small, .item-toggle, .item-editor-heading > button) { color: white; }
-.item-editor:focus-within .item-editor-heading :is(.drag-handle, .icon-button, .item-toggle):hover { background: #ffffff24; }
+.item-editor:focus-within .item-editor-heading :is(.drag-handle, .icon-button):hover,
+.item-editor:focus-within .item-editor-identity:hover .item-toggle { background: #ffffff24; }
+.item-editor-heading button:focus-visible { outline-color: white; }
 .item-editor:focus-within .item-editor-heading .danger:hover { background: var(--danger); }
 .item-editor .two-columns { grid-template-columns: minmax(0,1fr) 37%; gap: 12px; margin: 14px 0 12px; align-items: start; }
 .field-label-row { justify-content: space-between; height: 24px; font-size: 13px; color: #505f72; margin-bottom: 6px; }
