@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   ArrowLeft,
   Check,
@@ -217,6 +217,7 @@ export function EditorPage() {
   const saveTimerRef = useRef<number | null>(null);
   const savePromiseRef = useRef<Promise<RevisionedResumeDocument | null> | null>(null);
   const blockingOperationRef = useRef<Promise<void> | null>(null);
+  const libraryRequestRef = useRef(0);
   const photoRef = useRef<HTMLInputElement>(null);
   const previewPanelRef = useRef<HTMLElement>(null);
   const previewZoomRef = useRef(1);
@@ -239,6 +240,8 @@ export function EditorPage() {
     setPreviewZoom(1);
     setLoadError("");
     setOperationError("");
+    libraryRequestRef.current += 1;
+    setLibraryTarget(null);
     const load = async () => {
       const previous = documentRef.current;
       if (previous && previous.id !== id) {
@@ -417,6 +420,7 @@ export function EditorPage() {
     target: ContentLibraryTarget,
     sourceMode: ContentSourceMode = "library",
   ) {
+    const request = ++libraryRequestRef.current;
     setContentSourceMode(sourceMode);
     setLibraryTarget(target);
     setLibraryNotice("");
@@ -426,21 +430,33 @@ export function EditorPage() {
     setLibraryLoading(true);
     try {
       await flushSave();
+      if (request !== libraryRequestRef.current) return;
       if (sourceMode === "library") {
-        setLibraryEntries(await api.library());
+        const entries = await api.library();
+        if (request === libraryRequestRef.current) setLibraryEntries(entries);
       } else {
         const summaries = await api.list();
+        if (request !== libraryRequestRef.current) return;
         const otherSummaries = summaries.filter((summary) => summary.id !== id);
-        setResumeVersions(
-          await Promise.all(otherSummaries.map((summary) => api.get(summary.id))),
+        const versions = await Promise.all(
+          otherSummaries.map((summary) => api.get(summary.id)),
         );
+        if (request === libraryRequestRef.current) setResumeVersions(versions);
       }
     } catch (reason) {
-      setLibraryError(operationMessage(reason, "读取可选内容失败"));
+      if (request === libraryRequestRef.current) {
+        setLibraryError(operationMessage(reason, "读取可选内容失败"));
+      }
     } finally {
-      setLibraryLoading(false);
+      if (request === libraryRequestRef.current) setLibraryLoading(false);
     }
   }
+
+  const closeContentLibrary = useCallback(() => {
+    libraryRequestRef.current += 1;
+    setLibraryTarget(null);
+    setLibraryNotice("");
+  }, []);
 
   if (loadError) {
     return (
@@ -775,10 +791,7 @@ export function EditorPage() {
           loading={libraryLoading}
           error={libraryError}
           notice={libraryNotice}
-          onClose={() => {
-            setLibraryTarget(null);
-            setLibraryNotice("");
-          }}
+          onClose={closeContentLibrary}
           onRetry={() => void openContentLibrary(libraryTarget, contentSourceMode)}
           onSourceModeChange={(mode) => void openContentLibrary(libraryTarget, mode)}
           onAddItem={addItemFromLibrary}

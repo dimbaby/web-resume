@@ -3,6 +3,7 @@ import { ArrowLeft, Check, FileWarning, Trash2 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { ImportSelection, selectedImportSections } from "../components/ImportSelection";
 import { RESUME_LANGUAGE_OPTIONS } from "../resumeLanguage";
 import type { ResumeDocument } from "../types";
 import { inlineMarkdownSource, parseInlineMarkdown } from "../utils";
@@ -15,22 +16,37 @@ export function ImportReviewPage() {
   const [saving, setSaving] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [destinations, setDestinations] = useState<Record<string, string>>({});
+  const [excluded, setExcluded] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
-    api.get(id).then(setDocument).catch((reason: Error) => setError(reason.message));
+    let active = true;
+    setDocument(null);
+    setExcluded(new Set());
+    setError("");
+    setDestinations({});
+    api.get(id).then((value) => {
+      if (active) setDocument(value);
+    }).catch((reason: Error) => {
+      if (active) setError(reason.message);
+    });
+    return () => { active = false; };
   }, [id]);
 
   async function confirmImport() {
-    if (!document) return;
+    if (!document || saving) return;
     setSaving(true);
     setError("");
     try {
-      const hasUnresolved = document.sections.some(
+      const sections = selectedImportSections(document.sections, excluded);
+      const hasUnresolved = sections.some(
         (section) => section.kind === "unresolved" && section.items.length > 0,
       );
       const saved = await api.save({
         ...document,
-        warnings: hasUnresolved ? document.warnings : [],
+        sections,
+        warnings: hasUnresolved
+          ? document.warnings
+          : document.warnings.filter((warning) => !warning.includes("已放入“待确认内容”") && !/^有 \d+ 段内容无法可靠归类/.test(warning)),
       });
       navigate(`/edit/${saved.id}`, { replace: true });
     } catch (reason) {
@@ -149,6 +165,9 @@ export function ImportReviewPage() {
   }
 
   const unresolved = document.sections.find((section) => section.kind === "unresolved");
+  const selectedSections = selectedImportSections(document.sections, excluded);
+  const selectedItems = selectedSections.flatMap((section) => section.items);
+  const selectedBulletCount = selectedItems.reduce((total, item) => total + item.bullets.length, 0);
 
   return (
     <main className="import-review-page">
@@ -267,26 +286,23 @@ export function ImportReviewPage() {
             </div>
           </div>
 
-          <div className="review-section">
-            <div className="panel-title-row">
-              <div>
-                <span className="eyebrow">SECTIONS</span>
-                <h2>识别到的模块</h2>
-              </div>
-              <span className="count-pill">{document.sections.length} 个</span>
-            </div>
-            <div className="review-section-list">
-              {document.sections.map((section) => (
-                <div className={section.kind === "unresolved" ? "needs-review" : ""} key={section.id}>
-                  <strong>{section.title}</strong>
-                  <span>{section.items.length} 个条目</span>
-                </div>
-              ))}
-            </div>
-          </div>
+          <ImportSelection
+            key={id}
+            sections={document.sections}
+            selectedSections={selectedSections}
+            excluded={excluded}
+            onChange={setExcluded}
+          />
         </section>
 
         <aside className="import-review-aside">
+          <div className="review-section import-selection-summary">
+            <h2>本版将保留</h2>
+            <p role="status">
+              {selectedSections.length} 个模块 · {selectedItems.length} 段经历 · {selectedBulletCount} 条要点
+            </p>
+            {!selectedSections.length && <p>当前仅保留基本信息。</p>}
+          </div>
           <div className="review-section">
             <div className="review-warning-title">
               <FileWarning size={18} />

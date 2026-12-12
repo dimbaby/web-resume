@@ -1,11 +1,12 @@
-import { BookOpen, Files, Plus, Search, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { BookOpen, Check, ChevronDown, ChevronUp, Files, Plus, Search, X } from "lucide-react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { bulletFingerprint, itemFingerprint } from "../contentLibrary";
 import { resumeLanguageLabel } from "../resumeLanguage";
 import type {
   LibraryEntry,
   ResumeBullet,
   ResumeDocument,
+  RichTextSpan,
   SectionKind,
 } from "../types";
 import { plain } from "../utils";
@@ -44,6 +45,7 @@ const KIND_OPTIONS: Array<{ value: SectionKind | "all"; label: string }> = [
   { value: "custom", label: "自定义模块" },
   { value: "unresolved", label: "待确认内容" },
 ];
+const VISIBLE_BULLETS = 5;
 
 function entrySearchText(entry: LibraryEntry) {
   return [
@@ -57,6 +59,15 @@ function entrySearchText(entry: LibraryEntry) {
   ]
     .join("\n")
     .toLocaleLowerCase();
+}
+
+function LibraryText({ spans }: { spans: RichTextSpan[] }) {
+  return spans.map(({ text, bold, italic }, index) => (
+    <Fragment key={index}>
+      {bold && italic ? <strong><em>{text}</em></strong> :
+        bold ? <strong>{text}</strong> : italic ? <em>{text}</em> : text}
+    </Fragment>
+  ));
 }
 
 export function ContentLibraryDialog({
@@ -82,6 +93,7 @@ export function ContentLibraryDialog({
   const initialKind =
     targetSection?.kind && targetSection.kind !== "custom" ? targetSection.kind : "all";
   const [showOtherLanguages, setShowOtherLanguages] = useState(false);
+  const [expandedEntries, setExpandedEntries] = useState<Set<string>>(() => new Set());
   const dialogRef = useDialogFocus<HTMLElement>(onClose);
   const otherVersions = useMemo(
     () => versions.filter((version) => version.id !== document.id),
@@ -165,6 +177,15 @@ export function ContentLibraryDialog({
       ? targetSection?.title || "当前模块"
       : plain(targetItem?.title ?? []) || "当前条目";
 
+  function toggleEntryBullets(id: string) {
+    setExpandedEntries((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
   return (
     <div
       className="modal-backdrop content-library-backdrop"
@@ -186,11 +207,10 @@ export function ContentLibraryDialog({
               {sourceMode === "library" ? <BookOpen size={19} /> : <Files size={19} />}
             </span>
             <div>
-              <span className="eyebrow">REUSABLE RESUME CONTENT</span>
               <h2>{sourceMode === "library" ? "个人内容库" : "其他简历版本"}</h2>
               <p>
-                {target.mode === "item" ? "添加完整条目到" : "补充历史要点到"}
-                <strong>「{destination}」</strong>
+                {target.mode === "item" ? "添加经历到" : "添加要点到"}
+                <strong>{destination}</strong>
               </p>
             </div>
           </div>
@@ -289,11 +309,6 @@ export function ContentLibraryDialog({
               </label>
             )}
           </div>
-          <span>
-            {sourceMode === "library"
-              ? "内容库独立保存，当前版本删除内容不会影响这里。"
-              : "从其他版本复制后生成独立内容，后续修改互不影响。"}
-          </span>
         </div>
 
         {error && (
@@ -343,7 +358,19 @@ export function ContentLibraryDialog({
             ) : null
           )}
           {filteredEntries.map((entry) => {
-            const title = plain(entry.item.title).trim() || "未命名条目";
+            const title = plain(entry.item.title).trim() || plain(entry.item.subtitle).trim() ||
+              plain(entry.item.bullets[0]?.content ?? []).trim().slice(0, 44) || "未命名条目";
+            const metadata = [
+              entry.item.title.length ? plain(entry.item.subtitle).trim() : "",
+              entry.item.date,
+            ].filter(Boolean).join(" · ");
+            const expanded = expandedEntries.has(entry.id);
+            const hiddenCount = entry.item.bullets.length - VISIBLE_BULLETS;
+            const visibleBullets = expanded ? entry.item.bullets : entry.item.bullets.slice(0, VISIBLE_BULLETS);
+            const matchInHiddenBullets = !expanded && normalizedQuery &&
+              entry.item.bullets.slice(VISIBLE_BULLETS).some((bullet) =>
+                plain(bullet.content).toLocaleLowerCase().includes(normalizedQuery),
+              );
             const duplicateItem =
               target.mode === "item" &&
               Boolean(
@@ -362,11 +389,7 @@ export function ContentLibraryDialog({
                       </span>
                     </div>
                     <h3>{title}</h3>
-                    <p>
-                      {[plain(entry.item.subtitle).trim(), entry.item.date]
-                        .filter(Boolean)
-                        .join(" · ") || "无副标题和时间"}
-                    </p>
+                    {metadata && <p>{metadata}</p>}
                   </div>
                   {target.mode === "item" && (
                     <button
@@ -376,14 +399,15 @@ export function ContentLibraryDialog({
                       disabled={duplicateItem}
                       onClick={() => onAddItem(entry)}
                     >
-                      <Plus size={15} /> {duplicateItem ? "当前模块已有" : "加入条目"}
+                      {duplicateItem ? <Check size={15} /> : <Plus size={15} />}
+                      {duplicateItem ? "当前模块已有" : "加入条目"}
                     </button>
                   )}
                 </div>
 
                 {entry.item.bullets.length > 0 && (
-                  <div className="content-library-bullets">
-                    {entry.item.bullets.map((bullet) => {
+                  <ul className="content-library-bullets" id={`library-bullets-${entry.id}`}>
+                    {visibleBullets.map((bullet) => {
                       const bulletText = plain(bullet.content).trim();
                       const duplicateBullet = Boolean(
                         targetItem?.bullets.some(
@@ -391,8 +415,8 @@ export function ContentLibraryDialog({
                         ),
                       );
                       return (
-                        <div className="content-library-bullet" key={bullet.id}>
-                          <span>{bulletText || "空要点"}</span>
+                        <li className="content-library-bullet" key={bullet.id}>
+                          <span>{bulletText ? <LibraryText spans={bullet.content} /> : "空要点"}</span>
                           {target.mode === "bullet" && (
                             <button
                               type="button"
@@ -401,13 +425,27 @@ export function ContentLibraryDialog({
                               disabled={duplicateBullet || !bulletText}
                               onClick={() => onAddBullet(entry, bullet)}
                             >
-                              <Plus size={13} /> {duplicateBullet ? "已存在" : "加入"}
+                              {duplicateBullet ? <Check size={13} /> : <Plus size={13} />}
+                              {duplicateBullet ? "已存在" : "加入"}
                             </button>
                           )}
-                        </div>
+                        </li>
                       );
                     })}
-                  </div>
+                  </ul>
+                )}
+                {hiddenCount > 0 && (
+                  <button
+                    type="button"
+                    className="text-button compact library-bullet-disclosure"
+                    aria-expanded={expanded}
+                    aria-controls={`library-bullets-${entry.id}`}
+                    onClick={() => toggleEntryBullets(entry.id)}
+                  >
+                    {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                    {expanded ? "收起其余要点" : `展开其余 ${hiddenCount} 条`}
+                    {matchInHiddenBullets && <small>含搜索匹配</small>}
+                  </button>
                 )}
                 <footer className="content-library-source">
                   来源：{entry.source_resume_title || entry.source_filename || "已导入简历"}

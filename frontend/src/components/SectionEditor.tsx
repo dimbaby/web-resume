@@ -170,7 +170,8 @@ export function SectionEditor({
   function renderItem(item: ResumeItem, itemHandle: ReactNode) {
     const titleStyle = item.title_style ?? { bold: true, italic: false };
     const subtitleStyle = item.subtitle_style ?? { bold: false, italic: true };
-    const itemTitle = plain(item.title).trim() || "未命名条目";
+    const itemTitle = plain(item.title).trim() || plain(item.subtitle).trim() ||
+      plain(item.bullets[0]?.content ?? []).trim().slice(0, 44) || "未命名条目";
     const collapsed = collapsedItemIds.has(item.id);
     const titleInputId = `item-title-${item.id}`;
     const dateInputId = `item-date-${item.id}`;
@@ -287,7 +288,7 @@ export function SectionEditor({
                   <List size={14} aria-hidden="true" />
                   <strong>内容要点</strong>
                 </div>
-                <span>{item.bullets.length} 条 · 支持 **加粗** / *斜体*</span>
+                <span title="支持 Markdown：**加粗** / *斜体*">{item.bullets.length} 条</span>
               </div>
               {item.bullets.length === 0 && (
                 <p className="bullet-empty-state">
@@ -392,7 +393,6 @@ export function SectionEditor({
             <div className="section-action-copy">
               <div>
                 <strong>添加完整条目</strong>
-                <small>包含名称、时间、副标题和内容要点</small>
               </div>
             </div>
             <div className="library-context-actions">

@@ -216,6 +216,50 @@ def test_split_title_date_preserves_title_span_formatting() -> None:
     ]
 
 
+def test_markdown_recognizes_nested_experience_headings_and_keeps_title_years() -> None:
+    parsed = parse_markdown(
+        """## 项目经历
+### Example Conference 2027
+*研究团队 · Submitted to Example 2027*
+- 保留正文
+**指标：** 贡献详情
+### 数据平台 | 2024年8月～2025年2月 ###
+2025 年上线
+- 实现数据校验
+### 技能
+- Python
+""".encode()
+    )
+    project, skills = parsed.sections
+    assert project.title == "项目经历"
+    assert skills.kind == "skills"
+    first, second = project.items
+    assert (plain(first.title), first.date) == ("Example Conference 2027", "")
+    assert plain(first.subtitle) == "研究团队 · Submitted to Example 2027"
+    assert [plain(bullet.content) for bullet in first.bullets] == ["保留正文", "指标： 贡献详情"]
+    assert (plain(second.title), second.date) == ("数据平台", "2024年8月～2025年2月")
+
+
+def test_docx_preserves_year_ending_italic_subtitle_and_undated_bold_title() -> None:
+    xml = """<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+      <w:body>
+        <w:p><w:r><w:t>项目经历</w:t></w:r></w:p>
+        <w:p><w:r><w:rPr><w:b/></w:rPr><w:t>数据平台</w:t></w:r></w:p>
+        <w:p><w:r><w:rPr><w:i/></w:rPr><w:t>研究团队 · Submitted to Example 2027</w:t></w:r></w:p>
+        <w:p><w:r><w:t>实现数据校验</w:t></w:r></w:p>
+        <w:p><w:r><w:rPr><w:b/></w:rPr><w:t>预测工具</w:t></w:r></w:p>
+        <w:p><w:r><w:t>验证模型性能</w:t></w:r></w:p>
+      </w:body></w:document>"""
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", xml)
+
+    first, second = parse_docx(buffer.getvalue()).sections[0].items
+    assert (plain(first.title), first.date) == ("数据平台", "")
+    assert plain(first.subtitle) == "研究团队 · Submitted to Example 2027"
+    assert plain(first.bullets[0].content) == "实现数据校验"
+    assert plain(second.title) == "预测工具"
+
 def test_docx_reads_tables_wrappers_and_preserves_textbox_content() -> None:
     parsed = parse_docx(_docx_with_tables_and_wrapped_text())
 

@@ -188,6 +188,26 @@ describe("ContentLibraryDialog search and filters", () => {
 });
 
 describe("ContentLibraryDialog actions", () => {
+  it("folds bullets after the first five and allows adding a revealed bullet", () => {
+    const bulletTexts = Array.from({ length: 7 }, (_, index) => ({
+      id: `detail-${index + 1}`,
+      text: `经历要点 ${index + 1}`,
+    }));
+    const entry = makeEntry("long-entry", "project", "项目经历", makeItem("long-item", "长经历", bulletTexts));
+    const { onAddBullet } = renderItemDialog([entry], {
+      target: { mode: "bullet", sectionId: "project-section", itemId: "current-item" },
+    });
+    expect(screen.getAllByRole("button", { name: /添加要点：经历要点/ })).toHaveLength(5);
+    const disclosure = screen.getByRole("button", { name: "展开其余 2 条" });
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(disclosure);
+    expect(screen.getAllByRole("button", { name: /添加要点：经历要点/ })).toHaveLength(7);
+    fireEvent.click(screen.getByRole("button", { name: "添加要点：经历要点 7" }));
+    expect(onAddBullet).toHaveBeenCalledWith(entry, entry.item.bullets[6]);
+    fireEvent.click(screen.getByRole("button", { name: "收起其余要点" }));
+    expect(screen.getAllByRole("button", { name: /添加要点：经历要点/ })).toHaveLength(5);
+  });
+
   it("disables exact duplicate items and calls the add, close, and retry callbacks", () => {
     const duplicateEntry = makeEntry(
       "duplicate-entry",

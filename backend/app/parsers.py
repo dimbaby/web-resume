@@ -29,6 +29,7 @@ ENGLISH_MONTH = (
 )
 DATE_POINT = (
     rf"(?:(?:19|20)\d{{2}}[./-]\d{{1,2}}|"
+    rf"(?:19|20)\d{{2}}年(?:\s*\d{{1,2}}月)?|"
     rf"\d{{1,2}}/(?:19|20)\d{{2}}|"
     rf"{ENGLISH_MONTH}\s+(?:19|20)\d{{2}}|"
     rf"(?:Spring|Summer|Fall|Autumn|Winter)\s+(?:19|20)\d{{2}}|"
@@ -36,7 +37,7 @@ DATE_POINT = (
 )
 DATE_END = rf"(?:{DATE_POINT}|现在|至今|今|Present|Current|Now)"
 DATE_PATTERN = re.compile(
-    rf"(?P<date>{DATE_POINT}(?:\s*(?:[-–—至]|to)\s*{DATE_END})?)\s*$",
+    rf"(?<![A-Za-z0-9])(?P<date>{DATE_POINT}(?:\s*(?:[-–—~～至]|to)\s*{DATE_END})?)\s*$",
     re.IGNORECASE,
 )
 EMAIL_PATTERN = re.compile(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}")
@@ -88,7 +89,7 @@ SECTION_RULES: list[tuple[re.Pattern[str], SectionKind]] = [
 ]
 
 CANONICAL_SECTION_PATTERN = re.compile(
-    r"^(教育经历|学历背景|项目经历|科研经历|实习经历|工作经历|职业经历|其他能力|专业技能|技能证书|"
+    r"^(教育经历|学历背景|项目经历|科研经历|实习经历|工作经历|职业经历|其他能力|技能|专业技能|技能证书|"
     r"获奖经历|荣誉奖项|校园经历|社团经历|志愿经历|Education(?:al)?Background|Education|AcademicBackground|"
     r"Projects?|ProjectExperience|Research(?:Experience)?|Internships?|Experience|WorkExperience|"
     r"ProfessionalExperience|Employment(?:History)?|CareerHistory|Skills?|TechnicalSkills?|Certifications?|"
@@ -337,6 +338,14 @@ def split_title_date(spans: list[RichTextSpan]) -> tuple[list[RichTextSpan], str
         return spans, ""
     date = match.group("date").strip()
     title = _trim_spans(_slice_spans(spans, 0, match.start()))
+    if re.fullmatch(r"(?:19|20)\d{2}", date) and title:
+        # A plain trailing year is often part of a project or publication name.
+        date_spans = _trim_spans(_slice_spans(spans, match.start(), match.end()))
+        separate_format = title[-1].bold and not any(span.bold for span in date_spans)
+        explicit_separator = re.search(r"(?:[|｜\t]| {2,})\s*$", plain(spans)[:match.start()])
+        if not (explicit_separator or separate_format):
+            return spans, ""
+    title = _trim_spans(title, extra_characters="|｜")
     return title, date
 
 
@@ -498,6 +507,7 @@ def parse_markdown(data: bytes) -> ParsedResume:
     result = ParsedResume(language=detect_resume_language(text))
     current_section: ResumeSection | None = None
     current_item: ResumeItem | None = None
+    section_level = 0
     unresolved: list[list[RichTextSpan]] = []
 
     for raw_line in text.splitlines():
@@ -507,9 +517,19 @@ def parse_markdown(data: bytes) -> ParsedResume:
 
         heading = re.match(r"^(#{1,6})\s+(.+)$", line)
         if heading:
-            heading_spans = parse_inline_markdown(heading.group(2))
+            level = len(heading.group(1))
+            heading_text = re.sub(r"\s+#+\s*$", "", heading.group(2))
+            heading_spans = parse_inline_markdown(heading_text)
             title = plain(heading_spans).strip()
-            if current_section is None and len(heading.group(1)) == 1 and not result.profile.name:
+            is_known_section = CANONICAL_SECTION_PATTERN.fullmatch(
+                re.sub(r"[\s&/]+", "", title).rstrip("：:")
+            )
+            if (
+                current_section is None
+                and level == 1
+                and not result.profile.name
+                and not is_known_section
+            ):
                 matched_contact, remainder = _consume_contacts(
                     result.profile, heading_spans
                 )
@@ -518,10 +538,17 @@ def parse_markdown(data: bytes) -> ParsedResume:
                 else:
                     result.profile.name = title
                 continue
+            if current_section is not None and level > section_level and not is_known_section:
+                title_spans, date = split_title_date(heading_spans)
+                if title_spans:
+                    current_item = ResumeItem(id=new_id(), title=title_spans, date=date)
+                    current_section.items.append(current_item)
+                    continue
             current_section = ResumeSection(
                 id=new_id(), kind=section_kind(title), title=title, items=[]
             )
             result.sections.append(current_section)
+            section_level = level
             current_item = None
             continue
 
@@ -550,20 +577,24 @@ def parse_markdown(data: bytes) -> ParsedResume:
             continue
 
         title_spans, date = split_title_date(spans)
-        is_emphasis_line = line.startswith(("**", "__"))
-        is_italic_line = line.startswith(("*", "_")) and not is_emphasis_line
+        nonempty = [span for span in spans if span.text.strip()]
+        is_emphasis_line = bool(nonempty) and all(span.bold for span in nonempty)
+        is_italic_line = bool(nonempty) and all(span.italic for span in nonempty)
+        can_take_subtitle = current_item is not None and not current_item.subtitle and not current_item.bullets
 
         # A subtitle may legitimately end in a year, for example
         # "Submitted to AAAI 2027". Once an item title exists, its first
         # italic line is a subtitle even when the date parser finds that year.
-        if is_italic_line and current_item is not None and not current_item.subtitle:
+        if is_italic_line and can_take_subtitle:
             current_item.subtitle = spans
+        elif date and not title_spans and current_item is not None and not current_item.date and not current_item.bullets:
+            current_item.date = date
         elif date or is_emphasis_line:
             current_item = ResumeItem(
                 id=new_id(), title=title_spans, date=date, bullets=[]
             )
             current_section.items.append(current_item)
-        elif current_item is not None and not current_item.subtitle:
+        elif can_take_subtitle:
             current_item.subtitle = spans
         elif current_item is not None:
             current_item.bullets.append(ResumeBullet(id=new_id(), content=spans))
@@ -865,7 +896,7 @@ def parse_docx(data: bytes) -> ParsedResume:
             and len(value) <= 60
         )
 
-        if is_known_section or is_heading_style:
+        if not paragraph.is_list and (is_known_section or is_heading_style):
             current_section = ResumeSection(
                 id=new_id(), kind=kind, title=value, items=[]
             )
@@ -898,17 +929,17 @@ def parse_docx(data: bytes) -> ParsedResume:
             continue
 
         title_spans, date = split_title_date(paragraph.spans)
-        if date or paragraph.has_tab:
+        can_take_subtitle = current_item is not None and not current_item.subtitle and not current_item.bullets
+        if paragraph.is_italic and can_take_subtitle:
+            current_item.subtitle = paragraph.spans
+        elif date and not title_spans and current_item is not None and not current_item.date and not current_item.bullets:
+            current_item.date = date
+        elif date or paragraph.has_tab or paragraph.is_bold:
             current_item = ResumeItem(
                 id=new_id(), title=title_spans, date=date, bullets=[]
             )
             current_section.items.append(current_item)
-        elif paragraph.is_italic and current_item is not None:
-            current_item.subtitle = paragraph.spans
-        elif paragraph.is_bold and current_section.kind == "skills":
-            current_item = ResumeItem(id=new_id(), title=paragraph.spans)
-            current_section.items.append(current_item)
-        elif current_item is not None and not current_item.subtitle:
+        elif can_take_subtitle:
             current_item.subtitle = paragraph.spans
         elif current_item is not None:
             current_item.bullets.append(

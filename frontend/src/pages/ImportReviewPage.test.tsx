@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { ResumeDocument } from "../types";
@@ -122,5 +122,40 @@ describe("ImportReviewPage", () => {
 
     await waitFor(() => expect(apiMock.remove).toHaveBeenCalledWith("resume-1", 0));
     expect(await screen.findByText("版本库首页")).toBeInTheDocument();
+  });
+
+  it("saves only selected modules, experiences, and bullets", async () => {
+    const source = structuredClone(document);
+    const item = source.sections[1].items[0];
+    source.sections[0].items = [
+      {
+        ...item,
+        id: "project-one",
+        title: [{ text: "第一段经历" }],
+        bullets: [
+          { id: "keep", content: [{ text: "保留的要点" }] },
+          { id: "skip", content: [{ text: "不选的要点" }] },
+        ],
+      },
+      { ...item, id: "project-two", title: [{ text: "第二段经历" }], bullets: [] },
+    ];
+    apiMock.get.mockResolvedValueOnce(source);
+    renderPage();
+    const selection = await screen.findByRole("region", { name: "选择本版内容" });
+    const controls = within(selection);
+    fireEvent.click(controls.getByRole("button", { name: /项目经历/ }));
+    fireEvent.click(controls.getByRole("button", { name: /第一段经历/ }));
+    fireEvent.click(controls.getByRole("checkbox", { name: "不选的要点" }));
+    fireEvent.click(controls.getByRole("checkbox", { name: "保留经历：第二段经历" }));
+    fireEvent.click(controls.getByRole("checkbox", { name: "保留模块：待确认内容" }));
+
+    expect(controls.getByRole("checkbox", { name: "保留模块：项目经历" })).toBePartiallyChecked();
+    expect(screen.getByText("1 个模块 · 1 段经历 · 1 条要点")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "确认并进入编辑" }));
+    await screen.findByText("详细编辑页");
+    const saved = apiMock.save.mock.calls[0][0] as ResumeDocument;
+    expect(saved.sections).toEqual([
+      { ...source.sections[0], items: [{ ...source.sections[0].items[0], bullets: [source.sections[0].items[0].bullets[0]] }] },
+    ]);
   });
 });
