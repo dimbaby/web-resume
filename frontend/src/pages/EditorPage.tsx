@@ -190,6 +190,8 @@ export function EditorPage() {
   const { panelRef, canvasRef, zoom: previewZoom, change: changePreviewZoom, autoFit, fitting } =
     usePreviewZoom(document?.id);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [activeItemId, setActiveItemId] = useState<string>();
+  const [jump, setJump] = useState<{ itemId: string }>();
   const [showStyle, setShowStyle] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -428,6 +430,8 @@ export function EditorPage() {
 
   function selectSection(sectionId: string | null) {
     setSelectedId(sectionId);
+    setActiveItemId(undefined);
+    setJump(undefined);
     setCollapsed(false);
     setShowStyle(false);
     if (contentRef.current) contentRef.current.scrollTop = 0;
@@ -773,6 +777,12 @@ export function EditorPage() {
           sections={document.sections}
           activeId={activeId}
           onSelect={selectSection}
+          activeItemId={activeItemId}
+          onJump={(itemId) => {
+            setCollapsed(false);
+            setShowStyle(false);
+            setJump({ itemId });
+          }}
           onReorder={(sections) => replaceDocument((current) => ({ ...current, sections }))}
           onAdd={addSection}
         />
@@ -901,6 +911,8 @@ export function EditorPage() {
                   section={section}
                   expanded={!collapsed && activeId === section.id}
                   onExpandedChange={(value) => setCollapsed(!value)}
+                  jump={activeId === section.id ? jump : undefined}
+                  onItemFocus={setActiveItemId}
                   onChange={updateSection}
                   onDeleteSection={() => {
                     deleteSection(section.id);

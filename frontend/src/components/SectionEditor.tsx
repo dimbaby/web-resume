@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import {
   BookOpen,
   ChevronDown,
@@ -14,15 +14,18 @@ import type { ResumeBullet, ResumeItem, ResumeSection, TextStyle } from "../type
 import {
   inlineMarkdownSource,
   parseInlineMarkdown,
-  plain,
+  itemHeading,
   styleRichText,
   uid,
 } from "../utils";
+import { EntryFinder, type EntryLocation } from "./EntryFinder";
 import { SortableList } from "./SortableList";
 
 type Props = {
   section: ResumeSection;
   handle?: ReactNode;
+  jump?: EntryLocation;
+  onItemFocus?: (itemId: string) => void;
   expanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
   onChange: (section: ResumeSection) => void;
@@ -53,6 +56,8 @@ function emptyBullet(): ResumeBullet {
 export function SectionEditor({
   section,
   handle,
+  jump,
+  onItemFocus,
   expanded: controlledExpanded,
   onExpandedChange,
   onChange,
@@ -69,6 +74,46 @@ export function SectionEditor({
   const [collapsedItemIds, setCollapsedItemIds] = useState<Set<string>>(
     () => new Set(),
   );
+
+  const [destination, setDestination] = useState<EntryLocation>();
+  function locate(location: EntryLocation) {
+    setCollapsedItemIds((current) => {
+      if (!current.has(location.itemId)) return current;
+      const next = new Set(current);
+      next.delete(location.itemId);
+      return next;
+    });
+    setDestination(location);
+  }
+
+  useLayoutEffect(() => {
+    if (jump) locate(jump);
+  }, [jump]);
+
+  useLayoutEffect(() => {
+    if (!destination) return;
+    const { itemId, fieldId, start, end } = destination;
+    const input = document.getElementById(fieldId ?? `item-title-${itemId}`) as HTMLTextAreaElement | HTMLInputElement | null;
+    if (input) {
+      input.focus({ preventScroll: true });
+      if (start !== undefined && end !== undefined) input.setSelectionRange(start, end);
+      const anchor = fieldId ? input : input.closest(".item-editor");
+      anchor?.scrollIntoView?.({ block: fieldId ? "center" : "start" });
+    }
+    setDestination(undefined);
+  }, [destination]);
+
+  function addItem() {
+    const item = emptyItem();
+    onChange({ ...section, items: [...section.items, item] });
+    locate({ itemId: item.id });
+  }
+
+  function addBullet(item: ResumeItem) {
+    const bullet = emptyBullet();
+    updateItem({ ...item, bullets: [...item.bullets, bullet] });
+    locate({ itemId: item.id, fieldId: "bullet-" + bullet.id });
+  }
 
   function toggleItemCollapsed(itemId: string) {
     setCollapsedItemIds((current) => {
@@ -112,6 +157,7 @@ export function SectionEditor({
       <div className="bullet-editor">
         {bulletHandle}
         <textarea
+          id={`bullet-${bullet.id}`}
           value={inlineMarkdownSource(bullet.content)}
           rows={2}
           aria-label="描述要点"
@@ -176,28 +222,31 @@ export function SectionEditor({
   function renderItem(item: ResumeItem, itemHandle: ReactNode) {
     const titleStyle = item.title_style ?? { bold: true, italic: false };
     const subtitleStyle = item.subtitle_style ?? { bold: false, italic: true };
-    const itemTitle = plain(item.title).trim() || plain(item.subtitle).trim() ||
-      plain(item.bullets[0]?.content ?? []).trim().slice(0, 44) || "未命名条目";
+    const itemTitle = itemHeading(item);
     const collapsed = collapsedItemIds.has(item.id);
     const titleInputId = `item-title-${item.id}`;
     const dateInputId = `item-date-${item.id}`;
     const subtitleInputId = `item-subtitle-${item.id}`;
     return (
-      <div className={collapsed ? "item-editor collapsed" : "item-editor"}>
+      <div className={collapsed ? "item-editor collapsed" : "item-editor"}
+        onFocusCapture={() => onItemFocus?.(item.id)}>
         <div className="item-editor-heading">
           {itemHandle}
-          <div className="item-editor-identity">
-            <strong title={itemTitle}>{itemTitle}</strong>
-          </div>
           <button
             type="button"
-            className={collapsed ? "item-toggle" : "item-toggle expanded"}
+            className="item-editor-identity"
             aria-label={`${collapsed ? "展开" : "折叠"}条目：${itemTitle}`}
             aria-expanded={!collapsed}
             title={collapsed ? "展开条目" : "折叠条目，方便拖动排序"}
             onClick={() => toggleItemCollapsed(item.id)}
           >
-            {collapsed ? "展开" : "收起"}<ChevronDown size={15} />
+            <span className="item-summary">
+              <strong title={itemTitle}>{itemTitle}</strong>
+              {collapsed && <small>{[item.date, `${item.bullets.length} 条要点`].filter(Boolean).join(" · ")}</small>}
+            </span>
+            <span className={collapsed ? "item-toggle" : "item-toggle expanded"}>
+              {collapsed ? "展开" : "收起"}<ChevronDown size={15} />
+            </span>
           </button>
           <button
             type="button"
@@ -313,9 +362,7 @@ export function SectionEditor({
                 <button
                   type="button"
                   className="text-button compact hierarchy-action primary"
-                  onClick={() =>
-                    updateItem({ ...item, bullets: [...item.bullets, emptyBullet()] })
-                  }
+                  onClick={() => addBullet(item)}
                 >
                   <Plus size={14} /> 新增一条要点
                 </button>
@@ -367,7 +414,7 @@ export function SectionEditor({
       {expanded && (
         <div className="section-editor-body">
           <div className="item-list-toolbar">
-            <span>{section.items.length} 个条目</span>
+            <EntryFinder items={section.items} onJump={locate} />
             <button
               type="button"
               className="text-button compact item-collapse-all"
@@ -382,6 +429,14 @@ export function SectionEditor({
               {allItemsCollapsed ? "一键展开全部" : "一键折叠全部"}
             </button>
           </div>
+          <div className="section-entry-actions">
+            <strong>{section.items.length} 个条目</strong>
+            <button type="button" className="text-button compact" onClick={onOpenItemLibrary}
+              aria-label="从库中添加条目" title="从库中添加条目"><BookOpen size={15} />内容库</button>
+            <button type="button" className="text-button compact" onClick={onOpenItemVersions}
+              aria-label="从其他版本选择条目" title="从其他版本选择条目"><Files size={15} />其他版本</button>
+            <button type="button" className="primary-button" onClick={addItem}><Plus size={15} />新增条目</button>
+          </div>
           <SortableList
             items={section.items}
             className="item-list-editor"
@@ -393,25 +448,12 @@ export function SectionEditor({
               <button
                 type="button"
                 className="text-button hierarchy-action primary"
-                onClick={() =>
-                  onChange({ ...section, items: [...section.items, emptyItem()] })
-                }
+                onClick={addItem}
               >
                 <Plus size={15} /> 新增完整条目
               </button>
-              <button
-                type="button"
-                className="text-button hierarchy-action library-action-button"
-                onClick={onOpenItemLibrary}
-              >
-                <BookOpen size={15} /> 从库中添加条目
-              </button>
-              <button
-                type="button"
-                className="text-button hierarchy-action version-action-button"
-                onClick={onOpenItemVersions}
-              >
-                <Files size={15} /> 从其他版本选择条目
+              <button type="button" className="text-button" onClick={onOpenItemLibrary}>
+                <BookOpen size={15} /> 选择已有条目
               </button>
               <button
                 type="button"

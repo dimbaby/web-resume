@@ -296,4 +296,27 @@ describe("SectionEditor", () => {
       }),
     );
   });
+
+  it("finds text inside a collapsed entry and selects the match without changing its content", () => {
+    const onChange = vi.fn();
+    const long = { ...section, items: [{ ...section.items[0], bullets: [
+      { id: "first", content: [{ text: "调研原型" }] },
+      { id: "second", content: [{ text: "完成调研报告" }] },
+    ] }] };
+    render(<SectionEditor section={long} expanded onChange={onChange}
+      onDeleteSection={vi.fn()} onDeleteItem={vi.fn()} onDeleteBullet={vi.fn()}
+      onOpenItemLibrary={vi.fn()} onOpenBulletLibrary={vi.fn()} onOpenItemVersions={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "一键折叠全部" }));
+    const input = screen.getByLabelText("定位条目或要点");
+    fireEvent.change(input, { target: { value: "调研" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByDisplayValue("调研原型")).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "下一个匹配" }));
+    const field = screen.getByDisplayValue("完成调研报告") as HTMLTextAreaElement;
+    expect(field).toHaveFocus();
+    expect([field.selectionStart, field.selectionEnd]).toEqual([2, 4]);
+    fireEvent.click(screen.getByRole("button", { name: "上一个匹配" }));
+    expect(screen.getByDisplayValue("调研原型")).toHaveFocus();
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });

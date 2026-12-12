@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Award, BriefcaseBusiness, FileText, FolderKanban, GraduationCap, ListChecks,
   Plus, School, UserRound, Wrench } from "lucide-react";
 import type { ResumeSection } from "../types";
+import { itemHeading } from "../utils";
 import { SortableList } from "./SortableList";
 
 const icons = {
@@ -13,11 +14,13 @@ type Props = {
   sections: ResumeSection[];
   activeId: string | null;
   onSelect: (id: string | null) => void;
+  onJump: (itemId: string) => void;
+  activeItemId?: string;
   onReorder: (sections: ResumeSection[]) => void;
   onAdd: () => void;
 };
 
-export function ResumeOutline({ sections, activeId, onSelect, onReorder, onAdd }: Props) {
+export function ResumeOutline({ sections, activeId, onSelect, onJump, activeItemId, onReorder, onAdd }: Props) {
   const [horizontal, setHorizontal] = useState(false);
   useEffect(() => {
     if (!window.matchMedia) return;
@@ -43,15 +46,31 @@ export function ResumeOutline({ sections, activeId, onSelect, onReorder, onAdd }
         renderItem={(section, handle) => {
           const Icon = icons[section.kind] ?? FileText;
           return (
-            <div className="outline-row">
-              <button title={section.title || "未命名模块"}
-                aria-current={activeId === section.id ? "true" : undefined}
-                onClick={() => onSelect(section.id)}>
-                <Icon size={17} />
-                <span>{section.title || "未命名模块"}</span>
-              </button>
-              {handle}
-            </div>
+            <>
+              <div className="outline-row">
+                <button title={section.title || "未命名模块"}
+                  aria-current={activeId === section.id ? "true" : undefined}
+                  onClick={() => onSelect(section.id)}>
+                  <Icon size={17} />
+                  <span>{section.title || "未命名模块"}</span>
+                </button>
+                {handle}
+              </div>
+              {!horizontal && section.id === activeId && section.items.length > 1 && (
+                <div className="outline-entries">
+                  {section.items.map((item, index) => (
+                    <button key={item.id} type="button"
+                      title={[itemHeading(item), item.date].filter(Boolean).join(" · ")}
+                      aria-label={`定位条目：${itemHeading(item)}`}
+                      aria-current={activeItemId === item.id ? "location" : undefined}
+                      onClick={() => onJump(item.id)}>
+                      <small>{String(index + 1).padStart(2, "0")}</small>
+                      <span>{itemHeading(item).split(/\s+[|｜·]\s+/)[0]}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
           );
         }}
       />

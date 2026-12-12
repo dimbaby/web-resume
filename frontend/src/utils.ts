@@ -1,7 +1,12 @@
-import type { RichTextSpan, TextStyle } from "./types";
+import type { ResumeItem, RichTextSpan, TextStyle } from "./types";
 
 export function plain(spans: RichTextSpan[]): string {
   return spans.map((span) => span.text).join("");
+}
+
+export function itemHeading(item: ResumeItem) {
+  return plain(item.title).trim() || plain(item.subtitle).trim() ||
+    plain(item.bullets[0]?.content ?? []).trim().slice(0, 44) || "未命名条目";
 }
 
 const DEFAULT_TEXT_STYLE: TextStyle = { bold: false, italic: false };
