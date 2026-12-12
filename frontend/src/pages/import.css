@@ -30,6 +30,13 @@
 .review-section p { font-size: 13px; color: var(--muted); margin: 10px 0 0; line-height: 1.65; overflow-wrap: anywhere; }
 .review-section .field-grid { margin-top: 20px; column-gap: 18px; }
 .review-photo { width: 45px; height: 60px; object-fit: cover; border-radius: 7px; }
+.import-finder { display: flex; align-items: center; gap: 7px; padding: 0 10px; border: 1px solid transparent; border-radius: 9px; background: var(--soft); color: var(--muted); margin-top: 14px; }
+.import-finder:focus-within { border-color: var(--outline); background: var(--paper); box-shadow: var(--focus); }
+.import-finder input { flex: 1; padding: 9px 0; font-size: 13px; border: none; box-shadow: none; background: transparent; }
+.import-finder button { display: grid; place-items: center; width: 26px; height: 26px; }
+.import-finder button:hover { background: var(--tint); }
+.import-matches .import-selection-row { padding-block: 12px; gap: 10px; }
+.import-matches .import-selection-row > small { margin-left: auto; white-space: nowrap; }
 .import-selection-actions { gap: 3px; }
 .import-selection-tree, .import-selection-tree ul { list-style: none; margin: 0; padding: 0; }
 .import-selection-tree { margin-top: 16px; }

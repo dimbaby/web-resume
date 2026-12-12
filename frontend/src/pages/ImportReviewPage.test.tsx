@@ -158,4 +158,23 @@ describe("ImportReviewPage", () => {
       { ...source.sections[0], items: [{ ...source.sections[0].items[0], bullets: [source.sections[0].items[0].bullets[0]] }] },
     ]);
   });
+
+  it("lets users find points without changing hidden selections or expanded state", async () => {
+    const source = structuredClone(document);
+    source.sections[1].items[0].bullets.push({ id: "p2", content: [{ text: "检索 C++" }] });
+    apiMock.get.mockResolvedValueOnce(source);
+    renderPage();
+    const controls = within(await screen.findByRole("region", { name: "选择本版内容" }));
+    const search = controls.getByLabelText("查找导入内容");
+    fireEvent.change(search, { target: { value: "C++" } });
+    expect(controls.queryByText("清空选择")).not.toBeInTheDocument();
+    expect(controls.queryByLabelText("未归类项目说明")).not.toBeInTheDocument();
+    fireEvent.click(controls.getByLabelText("检索 C++"));
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(controls.queryByLabelText("检索 C++")).not.toBeInTheDocument();
+    fireEvent.click(controls.getByRole("button", { name: /待确认内容/ }));
+    fireEvent.click(controls.getByRole("button", { name: /未归类项目说明/ }));
+    expect(controls.getByLabelText("检索 C++")).not.toBeChecked();
+    expect(controls.getByLabelText("未归类项目说明")).toBeChecked();
+  });
 });
