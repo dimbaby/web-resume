@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Layers3 } from "lucide-react";
 import type { ResumeItem, ResumeSection } from "../types";
 import { plain } from "../utils";
 
@@ -90,7 +90,7 @@ export function ImportSelection({ sections, selectedSections, excluded, onChange
   return (
     <section className="review-section import-selection" aria-labelledby="import-selection-title">
       <div className="panel-title-row">
-        <h2 id="import-selection-title">选择本版内容</h2>
+        <h2 id="import-selection-title"><Layers3 size={19} aria-hidden="true" />选择本版内容</h2>
         {allKeys.length > 0 && (
           <div className="import-selection-actions">
             <button type="button" className="text-button compact" onClick={() => onChange(new Set())}>
@@ -102,7 +102,7 @@ export function ImportSelection({ sections, selectedSections, excluded, onChange
           </div>
         )}
       </div>
-      <p>展开模块和经历，可逐条挑选。未勾选的内容仍可从个人内容库补回。</p>
+      <p>未勾选的经历和要点仍在个人内容库中，之后可以补回。</p>
       {sections.length === 0 && <p>没有可选的正文内容。</p>}
       <ul className="import-selection-tree">
         {sections.map((section) => {
@@ -122,7 +122,7 @@ export function ImportSelection({ sections, selectedSections, excluded, onChange
                 <button type="button" aria-expanded={moduleOpen} onClick={() => toggleExpanded(moduleKey)}>
                   {moduleOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                   <strong>{section.title}</strong>
-                    <small>{selectedSection?.items.length ?? 0} / {section.items.length} 段</small>
+                  <small>{selectedSection?.items.length ?? 0} / {section.items.length} 段</small>
                 </button>
               </div>
               {moduleOpen && (

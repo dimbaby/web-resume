@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Check, FileWarning, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, CircleCheck, FileWarning, FileText, ListChecks, UserRound, Trash2 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
+import { Brand } from "../components/Brand";
+import "./import.css";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ImportSelection, selectedImportSections } from "../components/ImportSelection";
 import { RESUME_LANGUAGE_OPTIONS } from "../resumeLanguage";
@@ -172,6 +174,7 @@ export function ImportReviewPage() {
   return (
     <main className="import-review-page">
       <header className="import-review-header">
+        <Brand />
         <button
           type="button"
           className="icon-button"
@@ -180,10 +183,9 @@ export function ImportReviewPage() {
         >
           <ArrowLeft size={18} />
         </button>
-        <div>
-          <span className="eyebrow">IMPORT REVIEW</span>
+        <div className="import-title">
           <h1>核对导入结果</h1>
-          <p>{document.source.filename}</p>
+          <p><FileText size={15} /><span>{document.source.filename}</span></p>
         </div>
         <button
           type="button"
@@ -214,10 +216,7 @@ export function ImportReviewPage() {
         <section className="import-review-main">
           <div className="review-section">
             <div className="panel-title-row">
-              <div>
-                <span className="eyebrow">PROFILE</span>
-                <h2>基本信息</h2>
-              </div>
+              <h2><UserRound size={19} />基本信息</h2>
               {document.profile.photo_url && (
                 <img
                   className="review-photo"
@@ -245,7 +244,7 @@ export function ImportReviewPage() {
                     </option>
                   ))}
                 </select>
-                <small>已根据正文自动识别；如有误，请在这里修正。</small>
+                <small>语言由正文自动识别，可手动更改。</small>
               </label>
               <label>
                 姓名
@@ -297,21 +296,20 @@ export function ImportReviewPage() {
 
         <aside className="import-review-aside">
           <div className="review-section import-selection-summary">
-            <h2>本版将保留</h2>
+            <h2><ListChecks size={20} />本版将保留</h2>
             <p role="status">
               {selectedSections.length} 个模块 · {selectedItems.length} 段经历 · {selectedBulletCount} 条要点
             </p>
             {!selectedSections.length && <p>当前仅保留基本信息。</p>}
           </div>
           <div className="review-section">
-            <div className="review-warning-title">
-              <FileWarning size={18} />
-              <h2>需要确认</h2>
-            </div>
+            {document.warnings.length > 0
+              ? <h2 className="review-warning-title"><FileWarning size={18} />需要确认</h2>
+              : <h2><CircleCheck size={18} />解析完成</h2>}
             {document.warnings.length > 0 ? (
               document.warnings.map((warning) => <p key={warning}>{warning}</p>)
             ) : (
-              <p>没有解析警告。</p>
+              <p>没有解析警告。你可以展开经历，逐条核对正文。</p>
             )}
           </div>
 
