@@ -44,7 +44,11 @@ export function EntryFinder({ items, onJump }: {
         onChange={(e) => { setQuery(e.target.value); setCurrent(undefined); }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
-          if (e.key === "Enter") locate(e.shiftKey ? -1 : 1);
+          if (e.key === "Enter") {
+            // Focus moves on keydown. Don't let the same Enter insert a newline at the match.
+            e.preventDefault();
+            locate(e.shiftKey ? -1 : 1);
+          }
           if (e.key === "Escape") setQuery("");
         }} />
       {needle && <>

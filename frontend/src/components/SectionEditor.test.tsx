@@ -309,7 +309,7 @@ describe("SectionEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "一键折叠全部" }));
     const input = screen.getByLabelText("定位条目或要点");
     fireEvent.change(input, { target: { value: "调研" } });
-    fireEvent.keyDown(input, { key: "Enter" });
+    expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false);
     expect(screen.getByDisplayValue("调研原型")).toHaveFocus();
     fireEvent.click(screen.getByRole("button", { name: "下一个匹配" }));
     const field = screen.getByDisplayValue("完成调研报告") as HTMLTextAreaElement;
