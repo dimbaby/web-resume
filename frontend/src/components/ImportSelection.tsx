@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Layers3, Search, X } from "lucide-react";
 import type { ResumeItem, ResumeSection } from "../types";
+import { toggleInPlace } from "./toggleInPlace";
 import { plain } from "../utils";
 
 function itemHeading(item: ResumeItem) {
@@ -191,7 +192,7 @@ export function ImportSelection({ sections, selectedSections, excluded, onChange
                     excluded={excluded}
                     onChange={(checked) => toggleSelection(sectionKeys(section), checked)}
                   />
-                  <button type="button" aria-expanded={moduleOpen} onClick={() => toggleExpanded(moduleKey)}>
+                  <button type="button" aria-expanded={moduleOpen} onClick={(event) => toggleInPlace(event.currentTarget, () => toggleExpanded(moduleKey))}>
                     {moduleOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                     <strong>{section.title}</strong>
                     <small>{selectedSection?.items.length ?? 0} / {section.items.length} 段</small>
@@ -215,7 +216,7 @@ export function ImportSelection({ sections, selectedSections, excluded, onChange
                               excluded={excluded}
                               onChange={(checked) => toggleSelection(itemKeys(item), checked, [moduleKey])}
                             />
-                            <button type="button" aria-expanded={itemOpen} onClick={() => toggleExpanded(entryKey)}>
+                            <button type="button" aria-expanded={itemOpen} onClick={(event) => toggleInPlace(event.currentTarget, () => toggleExpanded(entryKey))}>
                               {itemOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                               <span className="import-selection-entry">
                                 <strong>{heading}</strong>
