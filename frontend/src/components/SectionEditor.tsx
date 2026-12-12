@@ -242,7 +242,7 @@ export function SectionEditor({
           >
             <span className="item-summary">
               <strong title={itemTitle}>{itemTitle}</strong>
-              {collapsed && <small>{[item.date, `${item.bullets.length} 条要点`].filter(Boolean).join(" · ")}</small>}
+              <small>{[item.date, `${item.bullets.length} 条要点`].filter(Boolean).join(" · ")}</small>
             </span>
             <span className={collapsed ? "item-toggle" : "item-toggle expanded"}>
               {collapsed ? "展开" : "收起"}<ChevronDown size={15} />
@@ -258,7 +258,7 @@ export function SectionEditor({
           </button>
         </div>
         {!collapsed && (
-          <>
+          <div className="item-editor-body">
             <div className="field-grid two-columns">
               <div className="field-control item-title-control">
                 <div className="field-label-row">
@@ -377,7 +377,7 @@ export function SectionEditor({
                 </button>
               </div>
             </section>
-          </>
+          </div>
         )}
       </div>
     );

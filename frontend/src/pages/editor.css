@@ -134,22 +134,32 @@
 .section-entry-actions strong { margin-right: auto; color: var(--muted); font-weight: 500; }
 .section-entry-actions button { min-height: 31px; font-size: 12px; border-radius: 8px; gap: 5px; }
 .section-entry-actions .primary-button { padding: 0 10px; margin-left: 4px; }
-.item-editor-heading { padding: 6px; gap: 3px; border-radius: 10px; background: var(--tint); }
-.item-editor.collapsed .item-editor-heading { background: var(--soft); }
-.item-editor-identity { flex: 1; text-align: left; gap: 5px; min-height: 32px; }
+.item-editor-heading { padding: 6px; gap: 3px; border-radius: 11px; background: var(--soft); }
+.item-editor-identity { flex: 1; text-align: left; gap: 5px; min-height: 40px; }
 .item-editor-identity:hover .item-toggle { background: white; color: var(--primary); }
 .item-summary { min-width: 0; flex: 1; }
-.item-summary small { display: block; font-size: 12px; margin-top: 4px; color: var(--muted); }
-.item-editor-identity strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 600; }
-.item-list-editor > .sortable-row + .sortable-row { margin-top: 18px; }
-.item-list-editor > .sortable-row:has(.collapsed) + .sortable-row { margin-top: 7px; }
-.item-editor:focus-within .item-editor-heading { background: var(--primary); }
-.item-editor:focus-within :is(.item-editor-identity strong, .item-summary small, .item-toggle, .item-editor-heading > button) { color: white; }
-.item-editor:focus-within .item-editor-heading :is(.drag-handle, .icon-button):hover,
-.item-editor:focus-within .item-editor-identity:hover .item-toggle { background: #ffffff24; }
-.item-editor-heading button:focus-visible { outline-color: white; }
-.item-editor:focus-within .item-editor-heading .danger:hover { background: var(--danger); }
-.item-editor .two-columns { grid-template-columns: minmax(0,1fr) 37%; gap: 12px; margin: 14px 0 12px; align-items: start; }
+.item-summary small { display: block; font-size: 12px; line-height: 17px; margin-top: 2px; color: var(--muted); }
+.item-editor-identity strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 600; line-height: 21px; }
+.item-list-editor > .sortable-row + .sortable-row { margin-top: 12px; }
+.item-editor:not(.collapsed) .item-editor-heading {
+  background: var(--primary);
+  border-radius: 11px 11px 0 0;
+  color: white;
+}
+.item-editor:not(.collapsed) .item-editor-heading :is(strong, .item-toggle, button) { color: white; }
+.item-editor:not(.collapsed) .item-summary small { color: var(--on-navy); }
+.item-editor:not(.collapsed) .item-editor-heading :is(.drag-handle, .icon-button):hover,
+.item-editor:not(.collapsed) .item-editor-identity:hover .item-toggle { background: #ffffff24; }
+.item-editor:not(.collapsed) .item-editor-heading button:focus-visible { outline-color: white; }
+.item-editor:not(.collapsed) .item-editor-heading .danger:hover { background: var(--danger); }
+.item-editor-body {
+  padding: 13px clamp(10px,1vw,16px) 11px;
+  border: 1px solid var(--stroke);
+  border-top: 0;
+  border-radius: 0 0 11px 11px;
+  background: #f6f8fb;
+}
+.item-editor .two-columns { grid-template-columns: minmax(0,1fr) 37%; gap: 10px; margin: 0 0 10px; align-items: start; }
 .field-label-row { justify-content: space-between; height: 24px; font-size: 13px; color: #505f72; margin-bottom: 6px; }
 .field-label-row label { font-weight: 550; }
 .inline-format-controls { gap: 2px; }
@@ -158,7 +168,9 @@
 .field-control :is(input, textarea) { display: block; width: 100%; font-size: 13px; min-height: 40px; line-height: 20px; padding: 9px 10px; }
 .field-control textarea { field-sizing: content; max-height: 360px; }
 .bullet-group-heading { margin: 14px 0 3px; color: var(--ink); }
-.bullet-list-editor { counter-reset: point; border-block: 1px solid var(--line); }
+.bullet-group-heading .count-pill { color: var(--primary); background: var(--tint); }
+.bullet-list-editor { counter-reset: point; border-radius: 9px; background: var(--paper); }
+.bullet-list-editor:not(:empty) { border: 1px solid var(--stroke); }
 .bullet-list-editor > .sortable-row { counter-increment: point; }
 .bullet-list-editor > .sortable-row + .sortable-row { border-top: 1px solid var(--line); }
 .bullet-editor .drag-handle { position: relative; font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -181,7 +193,7 @@
   border-radius: 8px;
   background: white;
 }
-.bullet-editor:hover { background: var(--soft); }
+.bullet-editor:hover { background: #f1f5fa; }
 .bullet-editor:focus-within { border-color: var(--primary); background: white; box-shadow: var(--focus); }
 .bullet-editor .icon-button { min-height: 28px; min-width: 28px; }
 .bullet-editor textarea {
@@ -202,7 +214,7 @@
 .library-context-actions { flex-wrap: wrap; gap: 5px; }
 .inline-collapse-button { margin-left: auto; min-width: 29px; min-height: 29px; }
 .bullet-library-actions { margin-top: 7px; }
-.section-library-actions { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 14px; }
+.section-library-actions { margin-top: 18px; }
 .section-library-actions .text-button { padding: 6px; font-size: 12px; }
 .section-library-actions .primary { background: var(--primary); color: white; padding: 6px 9px; }
 
