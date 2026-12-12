@@ -19,6 +19,7 @@ import {
   uid,
 } from "../utils";
 import { EntryFinder, type EntryLocation } from "./EntryFinder";
+import { toggleInPlace } from "./toggleInPlace";
 import { SortableList } from "./SortableList";
 
 type Props = {
@@ -238,7 +239,7 @@ export function SectionEditor({
             aria-label={`${collapsed ? "展开" : "折叠"}条目：${itemTitle}`}
             aria-expanded={!collapsed}
             title={collapsed ? "展开条目" : "折叠条目，方便拖动排序"}
-            onClick={() => toggleItemCollapsed(item.id)}
+            onClick={(event) => toggleInPlace(event.currentTarget, () => toggleItemCollapsed(item.id))}
           >
             <span className="item-summary">
               <strong title={itemTitle}>{itemTitle}</strong>
@@ -371,7 +372,10 @@ export function SectionEditor({
                   className="icon-button inline-collapse-button"
                   aria-label={`从底部收起条目：${itemTitle}`}
                   title="收起条目"
-                  onClick={() => toggleItemCollapsed(item.id)}
+                  onClick={(event) => {
+                    const header = event.currentTarget.closest(".item-editor")!.querySelector<HTMLButtonElement>(".item-editor-identity")!;
+                    toggleInPlace(header, () => toggleItemCollapsed(item.id), { fromBottom: true });
+                  }}
                 >
                   <ChevronUp size={15} />
                 </button>
@@ -392,7 +396,7 @@ export function SectionEditor({
           className={expanded ? "section-toggle expanded" : "section-toggle"}
           aria-label={expanded ? "收起模块" : "展开模块"}
           aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
+          onClick={(event) => toggleInPlace(event.currentTarget, () => setExpanded(!expanded))}
         >
           <ChevronDown size={16} />
         </button>
@@ -419,7 +423,7 @@ export function SectionEditor({
               type="button"
               className="text-button compact item-collapse-all"
               disabled={section.items.length === 0}
-              onClick={toggleAllItemsCollapsed}
+              onClick={(event) => toggleInPlace(event.currentTarget, toggleAllItemsCollapsed, { group: true })}
             >
               {allItemsCollapsed ? (
                 <ChevronsDown size={14} />
@@ -460,7 +464,10 @@ export function SectionEditor({
                 className="icon-button inline-collapse-button"
                 aria-label="从底部收起模块"
                 title="收起模块"
-                onClick={() => setExpanded(false)}
+                onClick={(event) => {
+                  const header = event.currentTarget.closest(".section-editor")!.querySelector<HTMLButtonElement>(".section-toggle")!;
+                  toggleInPlace(header, () => setExpanded(false), { fromBottom: true });
+                }}
               >
                 <ChevronUp size={15} />
               </button>

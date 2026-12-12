@@ -158,6 +158,16 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); box-sh
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 
+.editor-scroll, .content-library-list, .import-review-page {
+  overflow-anchor: none;
+}
+.editor-scroll::after, .content-library-list::after, .import-review-page::after {
+  content: "";
+  display: block;
+  height: var(--fold-space, 0px);
+  pointer-events: none;
+}
+
 .paged-source {
   display: none;
 }

@@ -91,7 +91,8 @@
 .editor-tabs button { display: flex; align-items: center; gap: 8px; position: relative; min-height: 56px; color: var(--muted); font-weight: 550; padding: 0 4px; }
 .editor-tabs button[aria-pressed=true], .editor-tabs button:hover { color: var(--accent); }
 .editor-tabs [aria-pressed=true]::after { content: ""; position: absolute; inset: auto 0 -1px; background: var(--primary); height: 3px; border-radius: 4px; }
-.editor-scroll { scroll-padding-top: 56px; min-height: 0; flex: 1; padding: 18px 20px 36px; }
+.editor-scroll { --editor-inset: 18px; min-height: 0; flex: 1; padding: var(--editor-inset) 20px 36px; }
+.editor-scroll :is(.item-editor, .item-editor input, .item-editor textarea) { scroll-margin-top: 56px; }
 .warning-panel, .density-caution { background: #fff6e4; color: var(--warning); }
 .warning-panel { margin-bottom: 16px; }
 .warning-panel p { margin: 4px 0; }
@@ -109,7 +110,7 @@
 .item-list-toolbar {
   position: sticky;
   z-index: 3;
-  top: -1px;
+  top: calc(-1 * var(--editor-inset));
   padding: 7px 0;
   background: white;
   color: var(--muted);
@@ -305,7 +306,7 @@
   .editor-toolbar :is(.secondary-button,.primary-button) { order: 2; min-height: 32px; }
   .item-editor .two-columns { grid-template-columns: minmax(0,1fr); }
   .section-entry-actions { gap: 0; }
-  .editor-scroll { padding: 12px; }
+  .editor-scroll { --editor-inset: 12px; padding: var(--editor-inset); }
   .page-pill { margin: 0; }
   .preview-meta-actions { gap: 5px; }
   .editor-workspace { padding: 6px; gap: 8px; }

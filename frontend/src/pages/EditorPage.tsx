@@ -21,6 +21,7 @@ import {
 } from "../components/ContentLibraryDialog";
 import { NameDialog } from "../components/NameDialog";
 import { PagedPreview } from "../components/PagedPreview";
+import { toggleInPlace } from "../components/toggleInPlace";
 import { SectionEditor } from "../components/SectionEditor";
 import { Brand } from "../components/Brand";
 import { ResumeOutline } from "../components/ResumeOutline";
@@ -1018,7 +1019,11 @@ export function EditorPage() {
               </div>
 
               <details className="density-advanced">
-                <summary>
+                <summary onClick={(event) => {
+                  event.preventDefault();
+                  const details = event.currentTarget.closest("details")!;
+                  toggleInPlace(event.currentTarget, () => { details.open = !details.open; });
+                }}>
                   <span>高级排版</span>
                   <span>页边距、页眉、字号与间距</span>
                 </summary>
@@ -1184,7 +1189,10 @@ export function EditorPage() {
                     title="收起高级排版"
                     onClick={(event) => {
                       const details = event.currentTarget.closest("details");
-                      if (details) details.open = false;
+                      const summary = details?.querySelector("summary");
+                      if (details && summary) {
+                        toggleInPlace(summary, () => { details.open = false; }, { fromBottom: true });
+                      }
                     }}
                   >
                     <ChevronUp size={15} />
