@@ -208,7 +208,7 @@ export function ContentLibraryDialog({
             </span>
             <div>
               <h2>{sourceMode === "library" ? "个人内容库" : "其他简历版本"}</h2>
-              <p>
+              <p title={destination}>
                 {target.mode === "item" ? "添加经历到" : "添加要点到"}
                 <strong>{destination}</strong>
               </p>
@@ -325,7 +325,7 @@ export function ContentLibraryDialog({
           </div>
         )}
 
-        <div className="content-library-list">
+        <div className="content-library-list" key={[sourceMode, selectedVersionId, kind, normalizedQuery].join(":")}>
           {!loading &&
             !error &&
             sourceMode === "versions" &&
