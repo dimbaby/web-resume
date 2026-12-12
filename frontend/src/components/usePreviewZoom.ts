@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export const PREVIEW_ZOOM_MIN = 0.5;
+export const PREVIEW_ZOOM_MIN = 0.25;
 export const PREVIEW_ZOOM_MAX = 1.5;
 const PAGE_WIDTH = 210 * 96 / 25.4;
 
@@ -29,7 +29,7 @@ export function usePreviewZoom(loadedId?: string) {
     if (!canvas || !loadedId || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
       const width = entry.contentRect.width;
-      if (width > 0) setFit(Math.min(1, Math.max(.25, Math.floor(100 * (width - 2) / PAGE_WIDTH) / 100)));
+      if (width > 0) setFit(Math.min(1, Math.max(PREVIEW_ZOOM_MIN, Math.floor(100 * (width - 2) / PAGE_WIDTH) / 100)));
     });
     observer.observe(canvas);
     return () => observer.disconnect();

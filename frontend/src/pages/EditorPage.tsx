@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft, AlignLeft, CheckCheck, CircleCheck, Eye, Maximize2, Pencil, SlidersHorizontal,
   Check,
@@ -124,11 +124,6 @@ const DENSITY_OPTIONS: {
     hint: "使用安全下限排版；仍超过一页时应继续精简内容。",
   },
 ];
-
-function densityRangeStyle(value: number, min: number, max: number): CSSProperties {
-  const progress = Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
-  return { "--range-progress": `${progress}%` } as CSSProperties;
-}
 
 function insertAt<T>(values: T[], index: number, value: T) {
   const next = [...values];
@@ -1015,11 +1010,6 @@ export function EditorPage() {
                       max={DENSITY_LIMITS.pageMarginVerticalMm.max}
                       step={DENSITY_LIMITS.pageMarginVerticalMm.step}
                       value={appearance.density.page_margin_vertical_mm}
-                      style={densityRangeStyle(
-                        appearance.density.page_margin_vertical_mm,
-                        DENSITY_LIMITS.pageMarginVerticalMm.min,
-                        DENSITY_LIMITS.pageMarginVerticalMm.max,
-                      )}
                       onChange={(event) =>
                         updateDensity({ page_margin_vertical_mm: Number(event.target.value) })
                       }
@@ -1037,11 +1027,6 @@ export function EditorPage() {
                       max={DENSITY_LIMITS.pageMarginHorizontalMm.max}
                       step={DENSITY_LIMITS.pageMarginHorizontalMm.step}
                       value={appearance.density.page_margin_horizontal_mm}
-                      style={densityRangeStyle(
-                        appearance.density.page_margin_horizontal_mm,
-                        DENSITY_LIMITS.pageMarginHorizontalMm.min,
-                        DENSITY_LIMITS.pageMarginHorizontalMm.max,
-                      )}
                       onChange={(event) =>
                         updateDensity({ page_margin_horizontal_mm: Number(event.target.value) })
                       }
@@ -1059,11 +1044,6 @@ export function EditorPage() {
                       max={DENSITY_LIMITS.lineHeight.max}
                       step={DENSITY_LIMITS.lineHeight.step}
                       value={appearance.density.line_height}
-                      style={densityRangeStyle(
-                        appearance.density.line_height,
-                        DENSITY_LIMITS.lineHeight.min,
-                        DENSITY_LIMITS.lineHeight.max,
-                      )}
                       onChange={(event) =>
                         updateDensity({ line_height: Number(event.target.value) })
                       }
@@ -1081,11 +1061,6 @@ export function EditorPage() {
                       max={DENSITY_LIMITS.paragraphSpacingPercent.max}
                       step={DENSITY_LIMITS.paragraphSpacingPercent.step}
                       value={appearance.density.paragraph_spacing_percent}
-                      style={densityRangeStyle(
-                        appearance.density.paragraph_spacing_percent,
-                        DENSITY_LIMITS.paragraphSpacingPercent.min,
-                        DENSITY_LIMITS.paragraphSpacingPercent.max,
-                      )}
                       onChange={(event) =>
                         updateDensity({
                           paragraph_spacing_percent: Number(event.target.value),
@@ -1105,11 +1080,6 @@ export function EditorPage() {
                       max={DENSITY_LIMITS.nameContactGapMm.max}
                       step={DENSITY_LIMITS.nameContactGapMm.step}
                       value={appearance.density.name_contact_gap_mm}
-                      style={densityRangeStyle(
-                        appearance.density.name_contact_gap_mm,
-                        DENSITY_LIMITS.nameContactGapMm.min,
-                        DENSITY_LIMITS.nameContactGapMm.max,
-                      )}
                       onChange={(event) =>
                         updateDensity({
                           name_contact_gap_mm: Number(event.target.value),
@@ -1132,11 +1102,6 @@ export function EditorPage() {
                       max={DENSITY_LIMITS.fontSizePt.max}
                       step={DENSITY_LIMITS.fontSizePt.step}
                       value={appearance.density.font_size_pt}
-                      style={densityRangeStyle(
-                        appearance.density.font_size_pt,
-                        DENSITY_LIMITS.fontSizePt.min,
-                        DENSITY_LIMITS.fontSizePt.max,
-                      )}
                       onChange={(event) =>
                         updateDensity({ font_size_pt: Number(event.target.value) })
                       }
@@ -1157,11 +1122,6 @@ export function EditorPage() {
                       max={DENSITY_LIMITS.itemTitleFontSizePt.max}
                       step={DENSITY_LIMITS.itemTitleFontSizePt.step}
                       value={appearance.density.item_title_font_size_pt}
-                      style={densityRangeStyle(
-                        appearance.density.item_title_font_size_pt,
-                        DENSITY_LIMITS.itemTitleFontSizePt.min,
-                        DENSITY_LIMITS.itemTitleFontSizePt.max,
-                      )}
                       onChange={(event) =>
                         updateDensity({
                           item_title_font_size_pt: Number(event.target.value),

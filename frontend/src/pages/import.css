@@ -26,7 +26,7 @@
 .import-review-aside { position: sticky; top: 90px; max-height: calc(100dvh - 110px); overflow: auto; }
 .review-section { background: white; border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 24px; min-width: 0; box-shadow: var(--shadow); }
 .review-section h2 { color: var(--ink); font-size: 18px; margin: 0; gap: 9px; }
-.review-section h2 svg { color: var(--blue); }
+.review-section h2 svg { color: var(--primary); }
 .review-section p { font-size: 13px; color: var(--muted); margin: 10px 0 0; line-height: 1.65; overflow-wrap: anywhere; }
 .review-section .field-grid { margin-top: 20px; column-gap: 18px; }
 .review-photo { width: 45px; height: 60px; object-fit: cover; border-radius: 7px; }
@@ -52,7 +52,7 @@
 .import-selection-empty { padding: 12px; color: var(--muted); }
 .import-review-aside .review-section { padding: 21px; }
 .import-review-aside h2 { font-size: 16px; }
-.import-selection-summary { background: var(--tint); border-color: #d4e4ff; }
+.import-selection-summary { background: var(--tint); border-color: #d6e0ea; }
 .import-selection-summary p[role=status] { font-size: 15px; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
 .review-section .review-warning-title, .review-warning-title svg { color: var(--warning); }
 .unresolved-review-item { margin-top: 14px; }

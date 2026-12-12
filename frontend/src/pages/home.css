@@ -46,17 +46,20 @@
   border-radius: 20px;
   position: relative;
   overflow: hidden;
-  background: #e2edff;
+  background: var(--navy);
   padding: 26px 34px;
 }
 .recent-resume > div:first-child { width: 55%; }
-.recent-resume > div:first-child > span { gap: 7px; color: var(--accent); font-size: 13px; font-weight: 600; }
-.recent-resume > div:first-child h2 { color: var(--ink); font-size: 25px; margin: 13px 0 4px; letter-spacing: -.03em; }
-.recent-resume p { font-size: 13px; color: #526684; margin: 8px 0 20px; }
+.recent-resume > div:first-child > span { gap: 7px; color: var(--on-navy); font-size: 13px; font-weight: 600; }
+.recent-resume > div:first-child h2 { color: white; font-size: 25px; margin: 13px 0 4px; letter-spacing: -.03em; }
+.recent-resume p { font-size: 13px; color: var(--on-navy); margin: 8px 0 20px; }
+.recent-resume .primary-button { background: white; color: var(--navy); }
+.recent-resume .primary-button:hover:enabled { background: var(--on-navy); }
+.recent-resume .primary-button:focus-visible { outline-color: white; }
 .paper-stack { position: absolute; right: 8%; top: 40px; transform: rotate(9deg); }
 .paper-stack::before {
   content: "";
-  background: #f9fcff;
+  background: #c0cddd;
   position: absolute;
   inset: 0;
   border-radius: 9px;
@@ -86,7 +89,7 @@
 .archive-search, .view-switch { border: 1px solid var(--line); background: white; border-radius: 10px; color: var(--muted); }
 .archive-search { margin-left: auto; gap: 9px; padding: 0 12px; height: 38px; width: min(252px,30%); }
 .archive-search input { padding: 0; border: none; background: none; font-size: 13px; box-shadow: none; flex: 1; }
-.archive-search:focus-within { border-color: var(--blue); box-shadow: var(--focus); }
+.archive-search:focus-within { border-color: var(--primary); box-shadow: var(--focus); }
 .view-switch { padding: 3px; gap: 2px; }
 .view-switch button { width: 34px; height: 30px; display: grid; place-items: center; border-radius: 6px; }
 .archive-toolbar button:hover { background: white; color: var(--accent); }
@@ -103,7 +106,7 @@
   border: 1px solid var(--line);
   overflow: hidden;
 }
-.resume-card:has(.open-resume):hover { border-color: #adc8fd; box-shadow: 0 5px 16px #2044820d; }
+.resume-card:has(.open-resume):hover { border-color: #a4b6ca; box-shadow: 0 5px 16px #2044820d; }
 .open-resume { position: absolute; inset: 0; border-radius: inherit; z-index: 1; }
 .open-resume:focus-visible { outline-offset: -3px; }
 .resume-card-actions { position: relative; z-index: 2; }
@@ -116,13 +119,8 @@
   overflow: hidden;
   display: flex;
   justify-content: center;
-  background: #dfeafa;
+  background: #e7ecf2;
 }
-.resume-grid .resume-card:nth-child(6n+2) .resume-cover { background: #e0eff3; }
-.resume-grid .resume-card:nth-child(6n+3) .resume-cover { background: #e8e7fb; }
-.resume-grid .resume-card:nth-child(6n+4) .resume-cover { background: #e9edf5; }
-.resume-grid .resume-card:nth-child(6n+5) .resume-cover { background: #f7eae7; }
-.resume-grid .resume-card:nth-child(6n) .resume-cover { background: #deedf8; }
 .resume-card-copy { min-width: 0; }
 .resume-card-title-row { gap: 8px; margin-bottom: 7px; }
 .resume-card-title-row h3 { font-size: 16px; color: var(--ink); margin: 0; font-weight: 600; }
@@ -133,7 +131,7 @@
 .resume-list { display: grid; gap: 8px; }
 .resume-list .resume-card { gap: 16px; padding: 16px 20px; }
 .resume-list .resume-card-copy { flex: 1; }
-.resume-list .resume-card > svg { color: var(--blue); }
+.resume-list .resume-card > svg { color: var(--primary); }
 .source-filename { width: 28%; }
 .empty-library {
   display: flex;
@@ -143,7 +141,7 @@
   text-align: center;
   gap: 14px;
   background: white;
-  border: 1px dashed #c0d3f2;
+  border: 1px dashed #c6d0dd;
   margin-top: 24px;
   padding: 36px;
   min-height: 300px;
@@ -151,7 +149,7 @@
   color: var(--muted);
 }
 .empty-library strong { font-size: 20px; color: var(--ink); }
-.empty-library > svg { color: var(--blue); }
+.empty-library > svg { color: var(--primary); }
 @media (max-width: 1190px) {
   .resume-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .archive { padding: 32px; }
@@ -178,7 +176,7 @@
   .view-switch { margin-left: auto; }
   .recent-resume { padding: 22px; }
   .recent-resume > div:first-child { width: 70%; }
-  .paper-stack { left: 80%; }
+  .paper-stack { left: 87%; }
   .source-filename { display: none; }
 }
 @media (max-width: 610px) {
