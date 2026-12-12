@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, api, type RevisionedResumeDocument } from "../api";
-import { appendLibraryBullet, appendLibraryItem } from "../contentLibrary";
+import { appendLibraryBullet, appendLibraryBullets, appendLibraryItem } from "../contentLibrary";
 import {
   ContentLibraryDialog,
   type ContentSourceMode,
@@ -502,6 +502,18 @@ export function EditorPage() {
     setLibraryNotice(`已加入“${title}”，可以继续选择其他内容。`);
   }
 
+  function addSelectedBullets(bullets: ResumeBullet[]) {
+    const current = documentRef.current;
+    if (!current || libraryTarget?.mode !== "bullet") return;
+    const result = appendLibraryBullets(current, libraryTarget.sectionId, libraryTarget.itemId, bullets);
+    if (!result.count) {
+      setLibraryNotice("所选要点已经在当前条目中。");
+      return;
+    }
+    replaceDocument(result.document);
+    setLibraryNotice(`已补充 ${result.count} 条要点。`);
+  }
+
   function addBulletFromLibrary(entry: LibraryEntry, bullet: ResumeBullet) {
     const current = documentRef.current;
     if (!current || libraryTarget?.mode !== "bullet") return;
@@ -769,6 +781,7 @@ export function EditorPage() {
           onSourceModeChange={(mode) => void openContentLibrary(libraryTarget, mode)}
           onAddItem={addItemFromLibrary}
           onAddBullet={addBulletFromLibrary}
+          onAddBullets={addSelectedBullets}
         />
       )}
 

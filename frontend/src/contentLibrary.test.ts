@@ -7,6 +7,7 @@ import type {
 } from "./types";
 import {
   appendLibraryBullet,
+  appendLibraryBullets,
   appendLibraryItem,
   cloneLibraryItem,
 } from "./contentLibrary";
@@ -176,4 +177,19 @@ describe("content library insertion", () => {
     expect(inserted.content[0].text).toBe("保留中文、C++、C#、.NET 和连续 空格");
     expect(document.sections[0].items[0].bullets).toHaveLength(1);
   });
+});
+
+it("appends a batch in selection order once, skipping duplicate and empty bullets", () => {
+  const existing = { id: "existing", content: [{ text: "原有" }] };
+  const resume = makeDocument({ ...sourceItem, bullets: [existing] });
+  const [first, second] = sourceItem.bullets;
+  const batch = [second, existing, { id: "empty", content: [] }, first, { ...second, id: "copy" }];
+  const result = appendLibraryBullets(resume, "project-section", sourceItem.id, batch);
+  expect(result.count).toBe(2);
+  const appended = result.document.sections[0].items[0].bullets;
+  expect(appended.map((b) => b.content)).toEqual([existing.content, second.content, first.content]);
+  expect(appended[1].id).not.toBe(second.id);
+  expect(appended[1].content).not.toBe(second.content);
+  expect(resume.sections[0].items[0].bullets).toEqual([existing]);
+  expect(appendLibraryBullets(result.document, "project-section", sourceItem.id, batch).count).toBe(0);
 });

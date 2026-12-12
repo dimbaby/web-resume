@@ -122,6 +122,7 @@ function renderItemDialog(
     onSourceModeChange: vi.fn(),
     onAddItem: vi.fn(),
     onAddBullet: vi.fn(),
+    onAddBullets: vi.fn(),
     ...overrides,
   };
   render(<ContentLibraryDialog {...props} />);
@@ -255,6 +256,7 @@ describe("ContentLibraryDialog actions", () => {
         onSourceModeChange={onSourceModeChange}
         onAddItem={vi.fn()}
         onAddBullet={onAddBullet}
+        onAddBullets={vi.fn()}
       />,
     );
 
@@ -350,5 +352,49 @@ describe("ContentLibraryDialog actions", () => {
     expect(
       screen.getByRole("option", { name: "[English] English Version" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("choosing from long entries", () => {
+  const source = makeEntry("long", "project", "项目经历", makeItem("source", "当前项目", [
+    { id: "existing", text: "已经存在的要点" },
+    ...Array.from({ length: 31 }, (_, i) => ({ id: String(i), text: "分析 " + i })),
+    { id: "last", text: "权限管理" },
+  ]));
+  const target = { mode: "bullet", sectionId: "project-section", itemId: "current-item" } as const;
+
+  it("reveals literal matches beyond the first five, retaining choices across searches", () => {
+    const onAddBullets = vi.fn();
+    renderItemDialog([source], { target, onAddBullets });
+    fireEvent.click(screen.getByLabelText("仅看可添加"));
+    expect(screen.queryByText("已经存在的要点")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("选择要点：分析 1"));
+    const input = screen.getByLabelText("搜索个人内容库");
+    fireEvent.change(input, { target: { value: "权限管理" } });
+    expect(screen.getByText("权限管理", { selector: "mark" })).toBeInTheDocument();
+    expect(screen.getByText("33")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("选择要点：权限管理"));
+    fireEvent.click(screen.getByText("已选 2 条"));
+    expect(screen.getByRole("list", { name: "待加入要点" })).toHaveTextContent("分析 1权限管理");
+    fireEvent.click(screen.getByText("加入所选 2 条"));
+    expect(onAddBullets).toHaveBeenCalledWith([source.item.bullets[2], source.item.bullets[32]]);
+    expect(screen.queryByText("已选 2 条")).not.toBeInTheDocument();
+  });
+
+  it("can copy only chosen points in source order or return to the complete entry", () => {
+    const { onAddItem } = renderItemDialog([source]);
+    fireEvent.click(screen.getByText("展开其余 28 条"));
+    fireEvent.click(screen.getByLabelText("选择要点：权限管理"));
+    fireEvent.click(screen.getByLabelText("选择要点：分析 0"));
+    const add = screen.getByRole("button", { name: "添加条目：当前项目" });
+    fireEvent.click(add);
+    expect(onAddItem).toHaveBeenCalledWith({
+      ...source,
+      item: { ...source.item, bullets: [source.item.bullets[1], source.item.bullets[32]] },
+    });
+    expect(source.item.bullets).toHaveLength(33);
+    fireEvent.click(screen.getByText("恢复完整条目"));
+    fireEvent.click(add);
+    expect(onAddItem).toHaveBeenLastCalledWith(source);
   });
 });

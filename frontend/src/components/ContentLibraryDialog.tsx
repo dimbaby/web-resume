@@ -1,15 +1,15 @@
-import { BookOpen, Check, ChevronDown, ChevronUp, Files, Plus, Search, X } from "lucide-react";
-import { Fragment, useEffect, useMemo, useState } from "react";
-import { bulletFingerprint, itemFingerprint } from "../contentLibrary";
+import { BookOpen, ChevronDown, ChevronUp, Files, Plus, Search, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { bulletFingerprint } from "../contentLibrary";
 import { resumeLanguageLabel } from "../resumeLanguage";
 import type {
   LibraryEntry,
   ResumeBullet,
   ResumeDocument,
-  RichTextSpan,
   SectionKind,
 } from "../types";
 import { plain } from "../utils";
+import { LibraryResults } from "./LibraryResults";
 import { useDialogFocus } from "./useDialogFocus";
 
 export type ContentLibraryTarget =
@@ -30,6 +30,7 @@ type Props = {
   onClose: () => void;
   onRetry: () => void;
   onSourceModeChange: (mode: ContentSourceMode) => void;
+  onAddBullets: (bullets: ResumeBullet[]) => void;
   onAddItem: (entry: LibraryEntry) => void;
   onAddBullet: (entry: LibraryEntry, bullet: ResumeBullet) => void;
 };
@@ -45,30 +46,6 @@ const KIND_OPTIONS: Array<{ value: SectionKind | "all"; label: string }> = [
   { value: "custom", label: "自定义模块" },
   { value: "unresolved", label: "待确认内容" },
 ];
-const VISIBLE_BULLETS = 5;
-
-function entrySearchText(entry: LibraryEntry) {
-  return [
-    entry.section_title,
-    entry.source_resume_title,
-    entry.source_filename,
-    plain(entry.item.title),
-    plain(entry.item.subtitle),
-    entry.item.date,
-    ...entry.item.bullets.map((bullet) => plain(bullet.content)),
-  ]
-    .join("\n")
-    .toLocaleLowerCase();
-}
-
-function LibraryText({ spans }: { spans: RichTextSpan[] }) {
-  return spans.map(({ text, bold, italic }, index) => (
-    <Fragment key={index}>
-      {bold && italic ? <strong><em>{text}</em></strong> :
-        bold ? <strong>{text}</strong> : italic ? <em>{text}</em> : text}
-    </Fragment>
-  ));
-}
 
 export function ContentLibraryDialog({
   document,
@@ -83,6 +60,7 @@ export function ContentLibraryDialog({
   onRetry,
   onSourceModeChange,
   onAddItem,
+  onAddBullets,
   onAddBullet,
 }: Props) {
   const targetSection = document.sections.find((section) => section.id === target.sectionId);
@@ -93,7 +71,9 @@ export function ContentLibraryDialog({
   const initialKind =
     targetSection?.kind && targetSection.kind !== "custom" ? targetSection.kind : "all";
   const [showOtherLanguages, setShowOtherLanguages] = useState(false);
-  const [expandedEntries, setExpandedEntries] = useState<Set<string>>(() => new Set());
+  const [selected, setSelected] = useState(new Map<string, ResumeBullet>());
+  const [onlyNew, setOnlyNew] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const dialogRef = useDialogFocus<HTMLElement>(onClose);
   const otherVersions = useMemo(
     () => versions.filter((version) => version.id !== document.id),
@@ -162,29 +142,26 @@ export function ContentLibraryDialog({
     sourceMode === "library"
       ? entries.some((entry) => entry.language !== document.language)
       : otherVersions.some((version) => version.language !== document.language);
-  const filteredEntries = useMemo(
-    () =>
-      sourceEntries.filter((entry) => {
-        if (kind !== "all" && entry.section_kind !== kind) return false;
-        if (target.mode === "bullet" && entry.item.bullets.length === 0) return false;
-        return !normalizedQuery || entrySearchText(entry).includes(normalizedQuery);
-      }),
-    [kind, normalizedQuery, sourceEntries, target.mode],
-  );
+  const filteredEntries = useMemo(() => sourceEntries.filter((entry) =>
+    (kind === "all" || entry.section_kind === kind) &&
+    (target.mode === "item" || entry.item.bullets.length > 0)
+  ), [sourceEntries, kind, target.mode]);
+
+  function selectBullets(bullets: ResumeBullet[], checked: boolean) {
+    const next = new Map(selected);
+    for (const bullet of bullets) {
+      const key = bulletFingerprint(bullet);
+      if (checked) next.set(key, bullet);
+      else next.delete(key);
+    }
+    setSelected(next);
+    if (!next.size) setReviewing(false);
+  }
 
   const destination =
     target.mode === "item"
       ? targetSection?.title || "当前模块"
       : plain(targetItem?.title ?? []) || "当前条目";
-
-  function toggleEntryBullets(id: string) {
-    setExpandedEntries((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
 
   return (
     <div
@@ -207,40 +184,39 @@ export function ContentLibraryDialog({
               {sourceMode === "library" ? <BookOpen size={19} /> : <Files size={19} />}
             </span>
             <div>
-              <h2>{sourceMode === "library" ? "个人内容库" : "其他简历版本"}</h2>
+              <h2>{target.mode === "bullet" ? "选择要点" : sourceMode === "library" ? "个人内容库" : "其他简历版本"}</h2>
               <p title={destination}>
                 {target.mode === "item" ? "添加经历到" : "添加要点到"}
                 <strong>{destination}</strong>
               </p>
             </div>
           </div>
+          {target.mode === "bullet" && (
+            <div className="content-source-switch" role="group" aria-label="选择内容来源">
+              <button
+                type="button"
+                aria-pressed={sourceMode === "library"}
+                onClick={() =>
+                  sourceMode !== "library" && onSourceModeChange("library")
+                }
+              >
+                <BookOpen size={15} /> 个人内容库
+              </button>
+              <button
+                type="button"
+                aria-pressed={sourceMode === "versions"}
+                onClick={() =>
+                  sourceMode !== "versions" && onSourceModeChange("versions")
+                }
+              >
+                <Files size={15} /> 其他简历版本
+              </button>
+            </div>
+          )}
           <button type="button" className="icon-button subtle" aria-label="关闭内容选择" onClick={onClose}>
             <X size={19} />
           </button>
         </header>
-
-        {target.mode === "bullet" && (
-          <div className="content-source-switch" role="group" aria-label="选择内容来源">
-            <button
-              type="button"
-              aria-pressed={sourceMode === "library"}
-              onClick={() =>
-                sourceMode !== "library" && onSourceModeChange("library")
-              }
-            >
-              <BookOpen size={15} /> 个人内容库
-            </button>
-            <button
-              type="button"
-              aria-pressed={sourceMode === "versions"}
-              onClick={() =>
-                sourceMode !== "versions" && onSourceModeChange("versions")
-              }
-            >
-              <Files size={15} /> 其他简历版本
-            </button>
-          </div>
-        )}
 
         <div
           className={
@@ -263,7 +239,7 @@ export function ContentLibraryDialog({
               ))}
             </select>
           )}
-          <label className="library-search-field">
+          <div className="library-search-field">
             <Search size={15} />
             <input
               data-dialog-initial-focus
@@ -278,7 +254,8 @@ export function ContentLibraryDialog({
               }
               onChange={(event) => setQuery(event.target.value)}
             />
-          </label>
+            {query && <button type="button" aria-label="清空搜索" onClick={() => setQuery("")}><X size={15} /></button>}
+          </div>
           <select
             value={kind}
             aria-label="筛选内容库模块"
@@ -292,25 +269,20 @@ export function ContentLibraryDialog({
           </select>
         </div>
 
-        <div className="content-library-status-row">
-          <div className="content-library-language-status">
-            <span>{loading ? "正在读取…" : `${filteredEntries.length} 个可用条目`}</span>
-            <span className={`resume-language-badge language-${document.language}`}>
-              当前：{resumeLanguageLabel(document.language, true)}
-            </span>
-            {hasOtherLanguageContent && (
-              <label className="library-language-toggle">
-                <input
-                  type="checkbox"
-                  checked={showOtherLanguages}
-                  onChange={(event) => setShowOtherLanguages(event.target.checked)}
-                />
-                显示其他语言内容
-              </label>
-            )}
-          </div>
+        <div className="content-library-language-status">
+          <span>简历语言：{resumeLanguageLabel(document.language, true)}</span>
+          {hasOtherLanguageContent && (
+            <label className="library-language-toggle">
+              <input type="checkbox" checked={showOtherLanguages}
+                onChange={(event) => setShowOtherLanguages(event.target.checked)} />
+              显示其他语言内容
+            </label>
+          )}
+          <label className="library-language-toggle">
+            <input type="checkbox" checked={onlyNew} onChange={(event) => setOnlyNew(event.target.checked)} />
+            仅看可添加
+          </label>
         </div>
-
         {error && (
           <div className="content-library-error" role="alert">
             <span>{error}</span>
@@ -319,144 +291,54 @@ export function ContentLibraryDialog({
             </button>
           </div>
         )}
-        {notice && (
-          <div className="content-library-notice" role="status" aria-live="polite">
-            {notice}
+        {loading ? (
+          <div className="content-library-empty" role="status">正在读取…</div>
+        ) : sourceMode === "versions" && !availableVersions.length ? (
+          <div className="content-library-empty">
+            <Files size={24} />
+            <strong>{otherVersions.length
+              ? `没有其他${resumeLanguageLabel(document.language, true)}简历版本` : "没有其他简历版本"}</strong>
+            <span>{otherVersions.length ? "勾选「显示其他语言内容」查看其他版本。" : "可以先在版本库复制一份简历。"}</span>
           </div>
+        ) : (
+          <LibraryResults
+            entries={filteredEntries} query={normalizedQuery} onlyNew={onlyNew}
+            items={targetSection?.items ?? []} targetItem={targetItem} bulletMode={target.mode === "bullet"}
+            selected={selected} onSelect={selectBullets} onAddItem={onAddItem} onAddBullet={onAddBullet}
+          />
         )}
-
-        <div className="content-library-list" key={[sourceMode, selectedVersionId, kind, normalizedQuery].join(":")}>
-          {!loading &&
-            !error &&
-            sourceMode === "versions" &&
-            availableVersions.length === 0 && (
-              <div className="content-library-empty">
-                <Files size={24} />
-                <strong>
-                  {otherVersions.length > 0
-                    ? `没有其他${resumeLanguageLabel(document.language, true)}简历版本`
-                    : "没有其他简历版本"}
-                </strong>
-                <span>
-                  {otherVersions.length > 0
-                    ? "当前只显示同语言版本；也可以勾选“显示其他语言内容”。"
-                    : "可以先在版本库复制一份简历，再从版本间选择内容。"}
-                </span>
-              </div>
-            )}
-          {!loading && !error && filteredEntries.length === 0 && (
-            sourceMode !== "versions" || availableVersions.length > 0 ? (
-              <div className="content-library-empty">
-                <BookOpen size={24} />
-                <strong>没有符合条件的内容</strong>
-                <span>
-                  {hasOtherLanguageContent && !showOtherLanguages
-                    ? "当前只显示同语言内容；也可以勾选“显示其他语言内容”。"
-                    : "可以清除搜索、切换模块，或选择其他简历版本。"}
-                </span>
-              </div>
-            ) : null
+        {reviewing && (
+          <ol className="library-selection-review" aria-label="待加入要点">
+            {Array.from(selected, ([key, bullet]) => (
+              <li key={key}>
+                <span>{plain(bullet.content)}</span>
+                <button className="icon-button subtle" type="button" aria-label={`取消选择：${plain(bullet.content)}`}
+                  onClick={() => selectBullets([bullet], false)}><X size={15} /></button>
+              </li>
+            ))}
+          </ol>
+        )}
+        <footer className="library-actions">
+          {selected.size > 0 ? (
+            <>
+              <button type="button" className="text-button compact" aria-expanded={reviewing}
+                onClick={() => setReviewing(!reviewing)}>已选 {selected.size} 条{reviewing ? <ChevronDown size={16} /> : <ChevronUp size={16} />}</button>
+              <button type="button" className="text-button compact" onClick={() => { setSelected(new Map()); setReviewing(false); }}>清空</button>
+              <button type="button" className="primary-button" disabled={loading || Boolean(error)}
+                onClick={() => {
+                  onAddBullets([...selected.values()]);
+                  setReviewing(false);
+                  setSelected(new Map());
+                }}><Plus size={16} />加入所选 {selected.size} 条</button>
+            </>
+          ) : (
+            <>
+              {notice ? <div className="content-library-notice" role="status">{notice}</div> :
+                <span>{target.mode === "bullet" ? "勾选可批量加入，按选择顺序排列。" : "加入的是独立副本，不影响原内容。"}</span>}
+              <button type="button" className="secondary-button" onClick={onClose}>完成</button>
+            </>
           )}
-          {filteredEntries.map((entry) => {
-            const title = plain(entry.item.title).trim() || plain(entry.item.subtitle).trim() ||
-              plain(entry.item.bullets[0]?.content ?? []).trim().slice(0, 44) || "未命名条目";
-            const metadata = [
-              entry.item.title.length ? plain(entry.item.subtitle).trim() : "",
-              entry.item.date,
-            ].filter(Boolean).join(" · ");
-            const expanded = expandedEntries.has(entry.id);
-            const hiddenCount = entry.item.bullets.length - VISIBLE_BULLETS;
-            const visibleBullets = expanded ? entry.item.bullets : entry.item.bullets.slice(0, VISIBLE_BULLETS);
-            const matchInHiddenBullets = !expanded && normalizedQuery &&
-              entry.item.bullets.slice(VISIBLE_BULLETS).some((bullet) =>
-                plain(bullet.content).toLocaleLowerCase().includes(normalizedQuery),
-              );
-            const duplicateItem =
-              target.mode === "item" &&
-              Boolean(
-                targetSection?.items.some(
-                  (item) => itemFingerprint(item) === itemFingerprint(entry.item),
-                ),
-              );
-            return (
-              <article className="content-library-card" key={entry.id}>
-                <div className="content-library-card-header">
-                  <div>
-                    <div className="library-card-badges">
-                      <span className="library-kind-pill">{entry.section_title}</span>
-                      <span className={`resume-language-badge language-${entry.language}`}>
-                        {resumeLanguageLabel(entry.language, true)}
-                      </span>
-                    </div>
-                    <h3>{title}</h3>
-                    {metadata && <p>{metadata}</p>}
-                  </div>
-                  {target.mode === "item" && (
-                    <button
-                      type="button"
-                      className="secondary-button library-add-item"
-                      aria-label={`添加条目：${title}`}
-                      disabled={duplicateItem}
-                      onClick={() => onAddItem(entry)}
-                    >
-                      {duplicateItem ? <Check size={15} /> : <Plus size={15} />}
-                      {duplicateItem ? "当前模块已有" : "加入条目"}
-                    </button>
-                  )}
-                </div>
-
-                {entry.item.bullets.length > 0 && (
-                  <ul className="content-library-bullets" id={`library-bullets-${entry.id}`}>
-                    {visibleBullets.map((bullet) => {
-                      const bulletText = plain(bullet.content).trim();
-                      const duplicateBullet = Boolean(
-                        targetItem?.bullets.some(
-                          (value) => bulletFingerprint(value) === bulletFingerprint(bullet),
-                        ),
-                      );
-                      return (
-                        <li className="content-library-bullet" key={bullet.id}>
-                          <span>{bulletText ? <LibraryText spans={bullet.content} /> : "空要点"}</span>
-                          {target.mode === "bullet" && (
-                            <button
-                              type="button"
-                              className="text-button compact"
-                              aria-label={`添加要点：${bulletText || "空要点"}`}
-                              disabled={duplicateBullet || !bulletText}
-                              onClick={() => onAddBullet(entry, bullet)}
-                            >
-                              {duplicateBullet ? <Check size={13} /> : <Plus size={13} />}
-                              {duplicateBullet ? "已存在" : "加入"}
-                            </button>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-                {hiddenCount > 0 && (
-                  <button
-                    type="button"
-                    className="text-button compact library-bullet-disclosure"
-                    aria-expanded={expanded}
-                    aria-controls={`library-bullets-${entry.id}`}
-                    onClick={() => toggleEntryBullets(entry.id)}
-                  >
-                    {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                    {expanded ? "收起其余要点" : `展开其余 ${hiddenCount} 条`}
-                    {matchInHiddenBullets && <small>含搜索匹配</small>}
-                  </button>
-                )}
-                <footer className="content-library-source">
-                  来源：{entry.source_resume_title || entry.source_filename || "已导入简历"}
-                  {entry.source_filename && entry.source_resume_title
-                    ? ` · ${entry.source_filename}`
-                    : ""}
-                </footer>
-              </article>
-            );
-          })}
-        </div>
+        </footer>
       </section>
     </div>
   );

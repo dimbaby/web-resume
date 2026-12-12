@@ -81,17 +81,32 @@ export function appendLibraryBullet(
   itemId: string,
   bullet: ResumeBullet,
 ): { document: ResumeDocument; added: boolean } {
+  const result = appendLibraryBullets(document, sectionId, itemId, [bullet]);
+  return { document: result.document, added: result.count > 0 };
+}
+
+export function appendLibraryBullets(
+  document: ResumeDocument,
+  sectionId: string,
+  itemId: string,
+  bullets: ResumeBullet[],
+) {
   const item = document.sections
     .find((section) => section.id === sectionId)
     ?.items.find((value) => value.id === itemId);
-  if (!item) return { document, added: false };
-  const fingerprint = bulletFingerprint(bullet);
-  if (item.bullets.some((value) => bulletFingerprint(value) === fingerprint)) {
-    return { document, added: false };
+  if (!item) return { document, count: 0 };
+
+  const seen = new Set(item.bullets.map(bulletFingerprint));
+  const additions: ResumeBullet[] = [];
+  for (const bullet of bullets) {
+    const key = bulletFingerprint(bullet);
+    if (seen.has(key) || !bullet.content.some((span) => span.text.trim())) continue;
+    seen.add(key);
+    additions.push(cloneLibraryBullet(bullet));
   }
-  const clonedBullet = cloneLibraryBullet(bullet);
+  if (!additions.length) return { document, count: 0 };
   return {
-    added: true,
+    count: additions.length,
     document: {
       ...document,
       sections: document.sections.map((section) =>
@@ -100,7 +115,7 @@ export function appendLibraryBullet(
               ...section,
               items: section.items.map((value) =>
                 value.id === itemId
-                  ? { ...value, bullets: [...value.bullets, clonedBullet] }
+                  ? { ...value, bullets: [...value.bullets, ...additions] }
                   : value,
               ),
             }
