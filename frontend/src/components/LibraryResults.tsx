@@ -3,6 +3,7 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { bulletFingerprint, itemFingerprint } from "../contentLibrary";
 import { resumeLanguageLabel } from "../resumeLanguage";
 import type { LibraryEntry, ResumeBullet, ResumeItem, RichTextSpan } from "../types";
+import { toggleInPlace } from "./toggleInPlace";
 import { itemHeading, plain } from "../utils";
 
 const VISIBLE_BULLETS = 5;
@@ -151,6 +152,13 @@ export function LibraryResults({
           const available = visible.filter((row) => row.text && !existingBullets.has(row.key));
           const allChecked = available.every(({ bullet, key }) => bulletMode ? selected.has(key) : choices?.has(bullet.id));
 
+          function toggleDetails() {
+            const next = new Set(expanded);
+            if (open) next.delete(id);
+            else next.add(id);
+            setExpanded(next);
+          }
+
           function pick(bullets: ResumeBullet[], checked: boolean) {
             if (bulletMode) return onSelect(bullets, checked);
             const next = new Set(choices);
@@ -199,47 +207,56 @@ export function LibraryResults({
                   ) : <small>可勾选部分要点</small>)}
                 </div>
                 <ul className="content-library-bullets" id={`library-bullets-${id}`}>
-                  {visible.map(({ bullet, key, text, index }) => {
+                  {visible.map(({ bullet, key, text, index }, position) => {
                     const exists = existingBullets.has(key);
                     const checked = bulletMode ? selected.has(key) : choices?.has(bullet.id);
                     return (
-                      <li className="content-library-bullet" key={bullet.id}>
-                        <label>
-                          {exists ? <Check size={16} /> : (
-                            <input type="checkbox" checked={Boolean(checked)} disabled={!text}
-                              aria-label={`选择要点：${text || "空要点"}`}
-                              onChange={(event) => pick([bullet], event.target.checked)} />
+                      <Fragment key={bullet.id}>
+                        <li className="content-library-bullet">
+                          <label>
+                            {exists ? <Check size={16} /> : (
+                              <input type="checkbox" checked={Boolean(checked)} disabled={!text}
+                                aria-label={`选择要点：${text || "空要点"}`}
+                                onChange={(event) => pick([bullet], event.target.checked)} />
+                            )}
+                            <small>{String(index + 1).padStart(2, "0")}</small>
+                            <span>{text ? <LibraryText spans={bullet.content} query={query} /> : "空要点"}</span>
+                          </label>
+                          {bulletMode && (
+                            <button type="button" className="text-button compact"
+                              aria-label={`添加要点：${text || "空要点"}`}
+                              disabled={exists || !text || Boolean(checked)}
+                              onClick={() => {
+                                onAddBullet(entry, bullet);
+                                onSelect([bullet], false);
+                              }}>
+                              {exists ? "已存在" : checked ? "已选" : <><Plus size={14} />加入</>}
+                            </button>
                           )}
-                          <small>{String(index + 1).padStart(2, "0")}</small>
-                          <span>{text ? <LibraryText spans={bullet.content} query={query} /> : "空要点"}</span>
-                        </label>
-                        {bulletMode && (
-                          <button type="button" className="text-button compact"
-                            aria-label={`添加要点：${text || "空要点"}`}
-                            disabled={exists || !text || Boolean(checked)}
-                            onClick={() => {
-                              onAddBullet(entry, bullet);
-                              onSelect([bullet], false);
-                            }}>
-                            {exists ? "已存在" : checked ? "已选" : <><Plus size={14} />加入</>}
-                          </button>
+                        </li>
+                        {position === VISIBLE_BULLETS - 1 && rows.length > VISIBLE_BULLETS && (
+                          <li className="library-disclosure-row">
+                            <button type="button" className="text-button compact library-bullet-disclosure"
+                              aria-expanded={open} aria-controls={`library-bullets-${id}`}
+                              onClick={(event) => toggleInPlace(event.currentTarget, toggleDetails)}>
+                              {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                              {open ? "收起其余要点" : `展开其余 ${rows.length - VISIBLE_BULLETS} 条`}
+                            </button>
+                          </li>
                         )}
-                      </li>
+                      </Fragment>
                     );
                   })}
                 </ul>
               </>}
-              {rows.length > VISIBLE_BULLETS && (
+              {open && rows.length > VISIBLE_BULLETS && (
                 <button type="button" className="text-button compact library-bullet-disclosure"
-                  aria-expanded={open} aria-controls={`library-bullets-${id}`}
-                  onClick={() => {
-                    const next = new Set(expanded);
-                    if (open) next.delete(id);
-                    else next.add(id);
-                    setExpanded(next);
+                  aria-label="从底部收起其余要点"
+                  onClick={(event) => {
+                    const button = event.currentTarget.closest("article")!.querySelector<HTMLButtonElement>("[aria-expanded]")!;
+                    toggleInPlace(button, toggleDetails, { fromBottom: true });
                   }}>
-                  {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                  {open ? "收起其余要点" : `展开其余 ${rows.length - VISIBLE_BULLETS} 条`}
+                  <ChevronUp size={15} /> 收起
                 </button>
               )}
               <footer className="content-library-source">

@@ -149,7 +149,8 @@ body:has(.modal-backdrop) { overflow: hidden; }
 .content-library-bullet .text-button { min-width: 64px; }
 .content-library-bullet .text-button:enabled:hover { background: var(--primary); color: white; }
 .content-library-bullet button:disabled, .library-add-item:disabled { color: var(--muted); opacity: 1; background: transparent; box-shadow: none; font-weight: 400; }
-.library-bullet-disclosure { margin-top: 7px; }
+.library-disclosure-row { border-top: 1px solid var(--line); }
+.library-bullet-disclosure { margin: 6px 0; }
 .content-library-source { margin-top: 10px; color: var(--muted); font-size: 12px; }
 
 .content-library-empty { flex: 1; display: grid; justify-items: center; align-content: center; gap: 10px; min-height: 170px; color: var(--muted); text-align: center; font-size: 13px; border-top: 1px solid var(--line); }
