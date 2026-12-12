@@ -22,7 +22,9 @@ import { SortableList } from "./SortableList";
 
 type Props = {
   section: ResumeSection;
-  handle: ReactNode;
+  handle?: ReactNode;
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
   onChange: (section: ResumeSection) => void;
   onDeleteSection: () => void;
   onDeleteItem: (itemId: string) => void;
@@ -51,6 +53,8 @@ function emptyBullet(): ResumeBullet {
 export function SectionEditor({
   section,
   handle,
+  expanded: controlledExpanded,
+  onExpandedChange,
   onChange,
   onDeleteSection,
   onDeleteItem,
@@ -59,7 +63,9 @@ export function SectionEditor({
   onOpenBulletLibrary,
   onOpenItemVersions,
 }: Props) {
-  const [expanded, setExpanded] = useState(false);
+  const [localExpanded, setLocalExpanded] = useState(false);
+  const expanded = controlledExpanded ?? localExpanded;
+  const setExpanded = onExpandedChange ?? setLocalExpanded;
   const [collapsedItemIds, setCollapsedItemIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -191,10 +197,7 @@ export function SectionEditor({
             title={collapsed ? "展开条目" : "折叠条目，方便拖动排序"}
             onClick={() => toggleItemCollapsed(item.id)}
           >
-            <span className="item-toggle-label">
-              {collapsed ? "展开" : "收起"}
-            </span>
-            <ChevronDown size={16} />
+            {collapsed ? "展开" : "收起"}<ChevronDown size={15} />
           </button>
           <button
             type="button"
@@ -224,7 +227,7 @@ export function SectionEditor({
                 <textarea
                   id={titleInputId}
                   value={inlineMarkdownSource(item.title, titleStyle)}
-                  rows={2}
+                  rows={1}
                   placeholder="如：车险纯保费建模项目"
                   onChange={(event) =>
                     updateItem({
@@ -265,7 +268,7 @@ export function SectionEditor({
               <textarea
                 id={subtitleInputId}
                 value={inlineMarkdownSource(item.subtitle, subtitleStyle)}
-                rows={2}
+                rows={1}
                 placeholder="如：广义线性模型课程报告"
                 onChange={(event) =>
                     updateItem({
@@ -288,7 +291,10 @@ export function SectionEditor({
                   <List size={14} aria-hidden="true" />
                   <strong>内容要点</strong>
                 </div>
-                <span title="支持 Markdown：**加粗** / *斜体*">{item.bullets.length} 条</span>
+                <span className="count-pill" title="支持 Markdown：**加粗** / *斜体*">{item.bullets.length}</span>
+                <button type="button" className="text-button compact" onClick={() => onOpenBulletLibrary(item.id)}>
+                  <BookOpen size={15} /> 选择已有要点
+                </button>
               </div>
               {item.bullets.length === 0 && (
                 <p className="bullet-empty-state">
@@ -312,13 +318,6 @@ export function SectionEditor({
                   }
                 >
                   <Plus size={14} /> 新增一条要点
-                </button>
-                <button
-                  type="button"
-                  className="text-button compact hierarchy-action library-action-button"
-                  onClick={() => onOpenBulletLibrary(item.id)}
-                >
-                  <BookOpen size={14} /> 选择已有要点
                 </button>
                 <button
                   type="button"
@@ -346,7 +345,7 @@ export function SectionEditor({
           className={expanded ? "section-toggle expanded" : "section-toggle"}
           aria-label={expanded ? "收起模块" : "展开模块"}
           aria-expanded={expanded}
-          onClick={() => setExpanded((value) => !value)}
+          onClick={() => setExpanded(!expanded)}
         >
           <ChevronDown size={16} />
         </button>
@@ -368,7 +367,7 @@ export function SectionEditor({
       {expanded && (
         <div className="section-editor-body">
           <div className="item-list-toolbar">
-            <span>{section.items.length} 个完整条目</span>
+            <span>{section.items.length} 个条目</span>
             <button
               type="button"
               className="text-button compact item-collapse-all"
@@ -390,11 +389,6 @@ export function SectionEditor({
             renderItem={renderItem}
           />
           <div className="section-library-actions">
-            <div className="section-action-copy">
-              <div>
-                <strong>添加完整条目</strong>
-              </div>
-            </div>
             <div className="library-context-actions">
               <button
                 type="button"

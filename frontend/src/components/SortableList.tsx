@@ -13,6 +13,7 @@ import {
   arrayMove,
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
+  horizontalListSortingStrategy,
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -25,6 +26,7 @@ type SortableListProps<T extends WithId> = {
   onChange: (items: T[]) => void;
   renderItem: (item: T, handle: ReactNode) => ReactNode;
   className?: string;
+  horizontal?: boolean;
 };
 
 function SortableRow<T extends WithId>({
@@ -63,6 +65,7 @@ export function SortableList<T extends WithId>({
   onChange,
   renderItem,
   className,
+  horizontal,
 }: SortableListProps<T>) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -79,7 +82,7 @@ export function SortableList<T extends WithId>({
 
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-      <SortableContext items={items.map((item) => item.id)} strategy={verticalListSortingStrategy}>
+      <SortableContext items={items.map((item) => item.id)} strategy={horizontal ? horizontalListSortingStrategy : verticalListSortingStrategy}>
         <div className={className}>
           {items.map((item) => (
             <SortableRow item={item} renderItem={renderItem} key={item.id} />

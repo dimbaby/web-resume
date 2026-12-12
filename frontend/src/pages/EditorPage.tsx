@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import {
-  ArrowLeft,
+  ArrowLeft, AlignLeft, CheckCheck, CircleCheck, Eye, Maximize2, Pencil, SlidersHorizontal,
   Check,
   Copy,
   ChevronUp,
@@ -22,7 +22,10 @@ import {
 import { NameDialog } from "../components/NameDialog";
 import { PagedPreview } from "../components/PagedPreview";
 import { SectionEditor } from "../components/SectionEditor";
-import { SortableList } from "../components/SortableList";
+import { Brand } from "../components/Brand";
+import { ResumeOutline } from "../components/ResumeOutline";
+import { usePreviewZoom, PREVIEW_ZOOM_MIN, PREVIEW_ZOOM_MAX } from "../components/usePreviewZoom";
+import "./editor.css";
 import {
   DEFAULT_APPEARANCE,
   DENSITY_LIMITS,
@@ -46,14 +49,7 @@ import { plain, uid } from "../utils";
 
 type SaveState = "saved" | "saving" | "error";
 
-const PREVIEW_ZOOM_MIN = 0.5;
-const PREVIEW_ZOOM_MAX = 1.5;
 const PREVIEW_ZOOM_STEP = 0.1;
-
-function clampPreviewZoom(value: number) {
-  const clamped = Math.min(PREVIEW_ZOOM_MAX, Math.max(PREVIEW_ZOOM_MIN, value));
-  return Math.round(clamped * 100) / 100;
-}
 
 type UndoAction =
   | { kind: "section"; index: number; section: ResumeSection }
@@ -196,7 +192,12 @@ export function EditorPage() {
   const [document, setDocument] = useState<RevisionedResumeDocument | null>(null);
   const [undo, setUndo] = useState<UndoAction | null>(null);
   const [pageCount, setPageCount] = useState(0);
-  const [previewZoom, setPreviewZoom] = useState(1);
+  const { panelRef, canvasRef, zoom: previewZoom, change: changePreviewZoom, autoFit, fitting } =
+    usePreviewZoom(document?.id);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showStyle, setShowStyle] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [loadError, setLoadError] = useState("");
   const [operationError, setOperationError] = useState("");
@@ -219,25 +220,12 @@ export function EditorPage() {
   const blockingOperationRef = useRef<Promise<void> | null>(null);
   const libraryRequestRef = useRef(0);
   const photoRef = useRef<HTMLInputElement>(null);
-  const previewPanelRef = useRef<HTMLElement>(null);
-  const previewZoomRef = useRef(1);
-  const gestureStartZoomRef = useRef(1);
-
-  function changePreviewZoom(value: number | ((current: number) => number)) {
-    setPreviewZoom((current) => {
-      const next = clampPreviewZoom(
-        typeof value === "function" ? value(current) : value,
-      );
-      previewZoomRef.current = next;
-      return next;
-    });
-  }
-
   useEffect(() => {
     let cancelled = false;
     loadedRef.current = false;
-    previewZoomRef.current = 1;
-    setPreviewZoom(1);
+    setSelectedId(null);
+    setShowStyle(false);
+    setCollapsed(false);
     setLoadError("");
     setOperationError("");
     libraryRequestRef.current += 1;
@@ -262,6 +250,7 @@ export function EditorPage() {
         const value = await api.get(id);
         if (cancelled) return;
         documentRef.current = value;
+        setSelectedId(value.warnings.length ? null : value.sections[0]?.id ?? null);
         setDocument(value);
         loadedRef.current = true;
       } catch (reason) {
@@ -275,40 +264,6 @@ export function EditorPage() {
       cancelled = true;
     };
   }, [id]);
-
-  useEffect(() => {
-    const panel = previewPanelRef.current;
-    if (!panel || !document) return;
-
-    const onWheel = (event: WheelEvent) => {
-      if (!event.ctrlKey) return;
-      event.preventDefault();
-      changePreviewZoom((current) => current * Math.exp(-event.deltaY * 0.01));
-    };
-    const onGestureStart = (event: Event) => {
-      event.preventDefault();
-      gestureStartZoomRef.current = previewZoomRef.current;
-    };
-    const onGestureChange = (event: Event) => {
-      event.preventDefault();
-      const scale = (event as Event & { scale?: number }).scale;
-      if (typeof scale === "number" && Number.isFinite(scale)) {
-        changePreviewZoom(gestureStartZoomRef.current * scale);
-      }
-    };
-    const onGestureEnd = (event: Event) => event.preventDefault();
-
-    panel.addEventListener("wheel", onWheel, { passive: false });
-    panel.addEventListener("gesturestart", onGestureStart, { passive: false });
-    panel.addEventListener("gesturechange", onGestureChange, { passive: false });
-    panel.addEventListener("gestureend", onGestureEnd, { passive: false });
-    return () => {
-      panel.removeEventListener("wheel", onWheel);
-      panel.removeEventListener("gesturestart", onGestureStart);
-      panel.removeEventListener("gesturechange", onGestureChange);
-      panel.removeEventListener("gestureend", onGestureEnd);
-    };
-  }, [document?.id]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -473,6 +428,21 @@ export function EditorPage() {
   }
   const currentDocument = document;
   const appearance = normalizeAppearance(document.appearance ?? DEFAULT_APPEARANCE);
+
+  const activeId = selectedId && document.sections.some((section) => section.id === selectedId) ? selectedId : null;
+
+  function selectSection(sectionId: string | null) {
+    setSelectedId(sectionId);
+    setCollapsed(false);
+    setShowStyle(false);
+    if (contentRef.current) contentRef.current.scrollTop = 0;
+  }
+
+  function addSection() {
+    const section: ResumeSection = { id: uid(), kind: "custom", title: "新模块", items: [] };
+    replaceDocument((current) => ({ ...current, sections: [...current.sections, section] }));
+    selectSection(section.id);
+  }
 
   function updateAppearance(next: Partial<ResumeAppearance>) {
     replaceDocument((current) => ({
@@ -705,6 +675,7 @@ export function EditorPage() {
   return (
     <main className="editor-page">
       <header className="editor-toolbar">
+        <Brand />
         <button
           type="button"
           className="icon-button"
@@ -713,20 +684,23 @@ export function EditorPage() {
         >
           <ArrowLeft size={18} />
         </button>
-        <input
-          className="document-title-input"
-          value={document.title}
-          aria-label="版本名称"
-          onChange={(event) =>
-            replaceDocument((current) => ({ ...current, title: event.target.value }))
-          }
-        />
+        <label className="document-title">
+          <input
+            className="document-title-input"
+            value={document.title}
+            aria-label="版本名称"
+            onChange={(event) =>
+              replaceDocument((current) => ({ ...current, title: event.target.value }))
+            }
+          />
+          <Pencil size={14} />
+        </label>
         <div
           className={`save-status ${saveState}`}
           role="status"
           aria-live="polite"
         >
-          {saveState === "saved" && <Check size={14} />}
+          {saveState === "saved" && <CheckCheck size={16} />}
           {saveState === "saving" ? "正在保存" : saveState === "error" ? "保存失败" : "已保存"}
         </div>
         <button
@@ -800,473 +774,466 @@ export function EditorPage() {
       )}
 
       <div className="editor-workspace">
-        <aside className="structure-panel">
-          {document.warnings.length > 0 && (
-            <div className="warning-panel">
-              <strong>导入后需要确认</strong>
-              {document.warnings.map((warning) => (
-                <p key={warning}>{warning}</p>
-              ))}
-              <button
-                type="button"
-                onClick={() =>
-                  replaceDocument((current) => ({ ...current, warnings: [] }))
-                }
-              >
-                我已确认
-              </button>
-            </div>
-          )}
-
-          <section className="profile-editor panel-card">
-            <div className="panel-title-row">
-              <div>
-                <span className="eyebrow">PROFILE</span>
-                <h2>基本信息</h2>
-              </div>
-              <div className="profile-photo-actions">
+        <ResumeOutline
+          sections={document.sections}
+          activeId={activeId}
+          onSelect={selectSection}
+          onReorder={(sections) => replaceDocument((current) => ({ ...current, sections }))}
+          onAdd={addSection}
+        />
+        <aside className="structure-panel" aria-label="结构化编辑">
+          <div className="editor-tabs" role="group" aria-label="编辑模式">
+            <button aria-pressed={!showStyle} onClick={() => setShowStyle(false)}>
+              <AlignLeft size={17} /> 内容编辑
+            </button>
+            <button aria-pressed={showStyle} onClick={() => setShowStyle(true)}>
+              <SlidersHorizontal size={16} /> 模板排版
+            </button>
+          </div>
+          <div className="editor-scroll" ref={contentRef} hidden={showStyle}>
+            {document.warnings.length > 0 && (
+              <div className="warning-panel">
+                <strong>导入后需要确认</strong>
+                {document.warnings.map((warning) => (
+                  <p key={warning}>{warning}</p>
+                ))}
                 <button
                   type="button"
-                  className="text-button compact"
-                  onClick={() => photoRef.current?.click()}
-                >
-                  <ImagePlus size={15} />
-                  {document.profile.photo_url ? "替换照片" : "添加照片"}
-                </button>
-                {document.profile.photo_url && (
-                  <button
-                    type="button"
-                    className="text-button compact danger-text"
-                    onClick={removePhoto}
-                  >
-                    <Trash2 size={14} /> 去掉照片
-                  </button>
-                )}
-              </div>
-              <input
-                ref={photoRef}
-                hidden
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={(event) => uploadPhoto(event.target.files?.[0])}
-              />
-            </div>
-            <div className="field-grid">
-              <label>
-                简历语言
-                <select
-                  aria-label="简历语言"
-                  value={document.language}
-                  onChange={(event) =>
-                    replaceDocument((current) => ({
-                      ...current,
-                      language: event.target.value as ResumeLanguage,
-                    }))
+                  onClick={() =>
+                    replaceDocument((current) => ({ ...current, warnings: [] }))
                   }
                 >
-                  {RESUME_LANGUAGE_OPTIONS.map((option) => (
+                  我已确认
+                </button>
+              </div>
+            )}
+
+            <section className="profile-editor" hidden={activeId !== null}>
+              <div className="panel-title-row">
+                <div>
+                  <h2>基本信息</h2>
+                </div>
+                <div className="profile-photo-actions">
+                  <button
+                    type="button"
+                    className="text-button compact"
+                    onClick={() => photoRef.current?.click()}
+                  >
+                    <ImagePlus size={15} />
+                    {document.profile.photo_url ? "替换照片" : "添加照片"}
+                  </button>
+                  {document.profile.photo_url && (
+                    <button
+                      type="button"
+                      className="text-button compact danger-text"
+                      onClick={removePhoto}
+                    >
+                      <Trash2 size={14} /> 去掉照片
+                    </button>
+                  )}
+                </div>
+                <input
+                  ref={photoRef}
+                  hidden
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={(event) => uploadPhoto(event.target.files?.[0])}
+                />
+              </div>
+              <div className="field-grid">
+                <label>
+                  简历语言
+                  <select
+                    aria-label="简历语言"
+                    value={document.language}
+                    onChange={(event) =>
+                      replaceDocument((current) => ({
+                        ...current,
+                        language: event.target.value as ResumeLanguage,
+                      }))
+                    }
+                  >
+                    {RESUME_LANGUAGE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  <small>内容库会默认只显示同语言的条目。</small>
+                </label>
+                <label>
+                  姓名
+                  <input
+                    value={document.profile.name}
+                    onChange={(event) =>
+                      replaceDocument((current) => ({
+                        ...current,
+                        profile: { ...current.profile, name: event.target.value },
+                      }))
+                    }
+                  />
+                </label>
+                <label>
+                  邮箱
+                  <input
+                    value={document.profile.email}
+                    onChange={(event) =>
+                      replaceDocument((current) => ({
+                        ...current,
+                        profile: { ...current.profile, email: event.target.value },
+                      }))
+                    }
+                  />
+                </label>
+                <label>
+                  电话
+                  <input
+                    value={document.profile.phone}
+                    onChange={(event) =>
+                      replaceDocument((current) => ({
+                        ...current,
+                        profile: { ...current.profile, phone: event.target.value },
+                      }))
+                    }
+                  />
+                </label>
+              </div>
+            </section>
+
+            {document.sections.map((section) => (
+              <div key={section.id} hidden={section.id !== activeId}>
+                <SectionEditor
+                  section={section}
+                  expanded={!collapsed && activeId === section.id}
+                  onExpandedChange={(value) => setCollapsed(!value)}
+                  onChange={updateSection}
+                  onDeleteSection={() => {
+                    deleteSection(section.id);
+                    selectSection(document.sections.find((entry) => entry.id !== section.id)?.id ?? null);
+                  }}
+                  onDeleteItem={(itemId) => deleteItem(section.id, itemId)}
+                  onDeleteBullet={(itemId, bulletId) =>
+                    deleteBullet(section.id, itemId, bulletId)
+                  }
+                  onOpenItemLibrary={() =>
+                    void openContentLibrary({ mode: "item", sectionId: section.id })
+                  }
+                  onOpenBulletLibrary={(itemId) =>
+                    void openContentLibrary({
+                      mode: "bullet",
+                      sectionId: section.id,
+                      itemId,
+                    })
+                  }
+                  onOpenItemVersions={() =>
+                    void openContentLibrary(
+                      { mode: "item", sectionId: section.id },
+                      "versions",
+                    )
+                  }
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="editor-scroll" hidden={!showStyle}>
+            <section className="appearance-editor">
+              <div className="panel-title-row">
+                <div>
+                  <h2>模板与符号</h2>
+                </div>
+              </div>
+              <label className="styled-select-field">
+                模板样式
+                <select
+                  value={appearance.template}
+                  onChange={(event) =>
+                    selectTemplate(event.target.value as TemplateStyle)
+                  }
+                >
+                  {TEMPLATE_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}
                     </option>
                   ))}
                 </select>
-                <small>内容库会默认只显示同语言的条目。</small>
               </label>
-              <label>
-                姓名
-                <input
-                  value={document.profile.name}
-                  onChange={(event) =>
-                    replaceDocument((current) => ({
-                      ...current,
-                      profile: { ...current.profile, name: event.target.value },
-                    }))
-                  }
-                />
-              </label>
-              <label>
-                邮箱
-                <input
-                  value={document.profile.email}
-                  onChange={(event) =>
-                    replaceDocument((current) => ({
-                      ...current,
-                      profile: { ...current.profile, email: event.target.value },
-                    }))
-                  }
-                />
-              </label>
-              <label>
-                电话
-                <input
-                  value={document.profile.phone}
-                  onChange={(event) =>
-                    replaceDocument((current) => ({
-                      ...current,
-                      profile: { ...current.profile, phone: event.target.value },
-                    }))
-                  }
-                />
-              </label>
-            </div>
-          </section>
-
-          <section className="appearance-editor panel-card">
-            <div className="panel-title-row">
-              <div>
-                <span className="eyebrow">STYLE</span>
-                <h2>模板与符号</h2>
-              </div>
-            </div>
-            <label className="styled-select-field">
-              模板样式
-              <select
-                value={appearance.template}
-                onChange={(event) =>
-                  selectTemplate(event.target.value as TemplateStyle)
-                }
-              >
-                {TEMPLATE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="style-hint">
-              {TEMPLATE_OPTIONS.find((option) => option.value === appearance.template)?.hint}
-            </p>
-            <div className="density-control">
-              <div className="density-label-row">
-                <span>版面密度</span>
-                {appearance.density.preset === "custom" && (
-                  <span className="density-custom-pill">自定义</span>
-                )}
-              </div>
-              <div className="density-preset-group" role="group" aria-label="版面密度预设">
-                {DENSITY_OPTIONS.map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-label={option.label}
-                    aria-pressed={appearance.density.preset === option.value}
-                    className={
-                      appearance.density.preset === option.value ? "selected" : ""
-                    }
-                    onClick={() => applyDensityPreset(option.value)}
-                  >
-                    <span className="density-preset-name">
-                      {appearance.density.preset === option.value && <Check size={13} />}
-                      {option.label}
-                    </span>
-                    <small>{option.summary}</small>
-                  </button>
-                ))}
-              </div>
-              <p className="style-hint density-hint">
-                {appearance.density.preset === "custom"
-                  ? "已使用自定义排版参数；点击任一预设可快速恢复成套设置。"
-                  : DENSITY_OPTIONS.find(
-                      (option) => option.value === appearance.density.preset,
-                    )?.hint}
+              <p className="style-hint">
+                {TEMPLATE_OPTIONS.find((option) => option.value === appearance.template)?.hint}
               </p>
-            </div>
-
-            <details className="density-advanced">
-              <summary>
-                <span>高级排版</span>
-                <span>页边距、页眉、字号与间距</span>
-              </summary>
-              <div className="density-slider-list">
-                <label className="density-slider">
-                  <span>
-                    上下页边距
-                    <output>{appearance.density.page_margin_vertical_mm} mm</output>
-                  </span>
-                  <input
-                    type="range"
-                    aria-label="上下页边距"
-                    min={DENSITY_LIMITS.pageMarginVerticalMm.min}
-                    max={DENSITY_LIMITS.pageMarginVerticalMm.max}
-                    step={DENSITY_LIMITS.pageMarginVerticalMm.step}
-                    value={appearance.density.page_margin_vertical_mm}
-                    style={densityRangeStyle(
-                      appearance.density.page_margin_vertical_mm,
-                      DENSITY_LIMITS.pageMarginVerticalMm.min,
-                      DENSITY_LIMITS.pageMarginVerticalMm.max,
-                    )}
-                    onChange={(event) =>
-                      updateDensity({ page_margin_vertical_mm: Number(event.target.value) })
-                    }
-                  />
-                </label>
-                <label className="density-slider">
-                  <span>
-                    左右页边距
-                    <output>{appearance.density.page_margin_horizontal_mm} mm</output>
-                  </span>
-                  <input
-                    type="range"
-                    aria-label="左右页边距"
-                    min={DENSITY_LIMITS.pageMarginHorizontalMm.min}
-                    max={DENSITY_LIMITS.pageMarginHorizontalMm.max}
-                    step={DENSITY_LIMITS.pageMarginHorizontalMm.step}
-                    value={appearance.density.page_margin_horizontal_mm}
-                    style={densityRangeStyle(
-                      appearance.density.page_margin_horizontal_mm,
-                      DENSITY_LIMITS.pageMarginHorizontalMm.min,
-                      DENSITY_LIMITS.pageMarginHorizontalMm.max,
-                    )}
-                    onChange={(event) =>
-                      updateDensity({ page_margin_horizontal_mm: Number(event.target.value) })
-                    }
-                  />
-                </label>
-                <label className="density-slider">
-                  <span>
-                    行间距
-                    <output>{appearance.density.line_height.toFixed(2)}</output>
-                  </span>
-                  <input
-                    type="range"
-                    aria-label="行间距"
-                    min={DENSITY_LIMITS.lineHeight.min}
-                    max={DENSITY_LIMITS.lineHeight.max}
-                    step={DENSITY_LIMITS.lineHeight.step}
-                    value={appearance.density.line_height}
-                    style={densityRangeStyle(
-                      appearance.density.line_height,
-                      DENSITY_LIMITS.lineHeight.min,
-                      DENSITY_LIMITS.lineHeight.max,
-                    )}
-                    onChange={(event) =>
-                      updateDensity({ line_height: Number(event.target.value) })
-                    }
-                  />
-                </label>
-                <label className="density-slider">
-                  <span>
-                    段间距
-                    <output>{appearance.density.paragraph_spacing_percent}%</output>
-                  </span>
-                  <input
-                    type="range"
-                    aria-label="段间距"
-                    min={DENSITY_LIMITS.paragraphSpacingPercent.min}
-                    max={DENSITY_LIMITS.paragraphSpacingPercent.max}
-                    step={DENSITY_LIMITS.paragraphSpacingPercent.step}
-                    value={appearance.density.paragraph_spacing_percent}
-                    style={densityRangeStyle(
-                      appearance.density.paragraph_spacing_percent,
-                      DENSITY_LIMITS.paragraphSpacingPercent.min,
-                      DENSITY_LIMITS.paragraphSpacingPercent.max,
-                    )}
-                    onChange={(event) =>
-                      updateDensity({
-                        paragraph_spacing_percent: Number(event.target.value),
-                      })
-                    }
-                  />
-                </label>
-                <label className="density-slider">
-                  <span>
-                    姓名与联系方式间距
-                    <output>{appearance.density.name_contact_gap_mm.toFixed(1)} mm</output>
-                  </span>
-                  <input
-                    type="range"
-                    aria-label="姓名与联系方式间距"
-                    min={DENSITY_LIMITS.nameContactGapMm.min}
-                    max={DENSITY_LIMITS.nameContactGapMm.max}
-                    step={DENSITY_LIMITS.nameContactGapMm.step}
-                    value={appearance.density.name_contact_gap_mm}
-                    style={densityRangeStyle(
-                      appearance.density.name_contact_gap_mm,
-                      DENSITY_LIMITS.nameContactGapMm.min,
-                      DENSITY_LIMITS.nameContactGapMm.max,
-                    )}
-                    onChange={(event) =>
-                      updateDensity({
-                        name_contact_gap_mm: Number(event.target.value),
-                      })
-                    }
-                  />
-                  <small>
-                    向左调会同步缩小照片和页眉高度，让下方内容整体上移。
-                  </small>
-                </label>
-                <label className="density-slider font-size-slider">
-                  <span>
-                    正文字号
-                    <output>{appearance.density.font_size_pt.toFixed(1)} pt</output>
-                  </span>
-                  <input
-                    type="range"
-                    aria-label="正文字号"
-                    min={DENSITY_LIMITS.fontSizePt.min}
-                    max={DENSITY_LIMITS.fontSizePt.max}
-                    step={DENSITY_LIMITS.fontSizePt.step}
-                    value={appearance.density.font_size_pt}
-                    style={densityRangeStyle(
-                      appearance.density.font_size_pt,
-                      DENSITY_LIMITS.fontSizePt.min,
-                      DENSITY_LIMITS.fontSizePt.max,
-                    )}
-                    onChange={(event) =>
-                      updateDensity({ font_size_pt: Number(event.target.value) })
-                    }
-                  />
-                  <small>建议最后调整；优先压缩页边距和段落留白。</small>
-                </label>
-                <label className="density-slider font-size-slider">
-                  <span>
-                    条目标题字号
-                    <output>
-                      {appearance.density.item_title_font_size_pt.toFixed(1)} pt
-                    </output>
-                  </span>
-                  <input
-                    type="range"
-                    aria-label="条目标题字号"
-                    min={DENSITY_LIMITS.itemTitleFontSizePt.min}
-                    max={DENSITY_LIMITS.itemTitleFontSizePt.max}
-                    step={DENSITY_LIMITS.itemTitleFontSizePt.step}
-                    value={appearance.density.item_title_font_size_pt}
-                    style={densityRangeStyle(
-                      appearance.density.item_title_font_size_pt,
-                      DENSITY_LIMITS.itemTitleFontSizePt.min,
-                      DENSITY_LIMITS.itemTitleFontSizePt.max,
-                    )}
-                    onChange={(event) =>
-                      updateDensity({
-                        item_title_font_size_pt: Number(event.target.value),
-                      })
-                    }
-                  />
-                  <small>建议比正文字号大 1–2 pt，以保持条目与要点的层级。</small>
-                </label>
-              </div>
-              {(appearance.density.font_size_pt < 10 ||
-                appearance.density.line_height < 1.34) && (
-                <p className="density-caution" role="note">
-                  当前属于密集排版，导出后请按 100% 比例检查打印可读性。
+              <div className="density-control">
+                <div className="density-label-row">
+                  <span>版面密度</span>
+                  {appearance.density.preset === "custom" && (
+                    <span className="density-custom-pill">自定义</span>
+                  )}
+                </div>
+                <div className="density-preset-group" role="group" aria-label="版面密度预设">
+                  {DENSITY_OPTIONS.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-label={option.label}
+                      aria-pressed={appearance.density.preset === option.value}
+                      className={
+                        appearance.density.preset === option.value ? "selected" : ""
+                      }
+                      onClick={() => applyDensityPreset(option.value)}
+                    >
+                      <span className="density-preset-name">
+                        {appearance.density.preset === option.value && <Check size={13} />}
+                        {option.label}
+                      </span>
+                      <small>{option.summary}</small>
+                    </button>
+                  ))}
+                </div>
+                <p className="style-hint density-hint">
+                  {appearance.density.preset === "custom"
+                    ? "已使用自定义排版参数；点击任一预设可快速恢复成套设置。"
+                    : DENSITY_OPTIONS.find(
+                        (option) => option.value === appearance.density.preset,
+                      )?.hint}
                 </p>
-              )}
-              {appearance.density.item_title_font_size_pt -
-                appearance.density.font_size_pt <
-                0.8 && (
-                <p className="density-caution" role="note">
-                  条目标题与正文字号过于接近，建议至少保留 0.8 pt 的层级差。
-                </p>
-              )}
-              <div className="density-footer-actions">
-                <button
-                  type="button"
-                  className="text-button compact density-reset"
-                  onClick={() => applyDensityPreset("standard")}
-                >
-                  恢复标准密度
-                </button>
-                <button
-                  type="button"
-                  className="icon-button inline-collapse-button"
-                  aria-label="从底部收起高级排版"
-                  title="收起高级排版"
-                  onClick={(event) => {
-                    const details = event.currentTarget.closest("details");
-                    if (details) details.open = false;
-                  }}
-                >
-                  <ChevronUp size={15} />
-                </button>
               </div>
-            </details>
-            <label className="styled-select-field">
-              要点符号
-              <select
-                value={appearance.bullet_style}
-                onChange={(event) =>
-                  updateAppearance({ bullet_style: event.target.value as BulletStyle })
-                }
-              >
-                {BULLET_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </section>
 
-          <div className="panel-title-row module-heading">
-            <div>
-              <span className="eyebrow">STRUCTURE</span>
-              <h2>内容模块</h2>
-            </div>
-            <span className="helper-text">拖动 ≡ 调整顺序</span>
+              <details className="density-advanced">
+                <summary>
+                  <span>高级排版</span>
+                  <span>页边距、页眉、字号与间距</span>
+                </summary>
+                <div className="density-slider-list">
+                  <label className="density-slider">
+                    <span>
+                      上下页边距
+                      <output>{appearance.density.page_margin_vertical_mm} mm</output>
+                    </span>
+                    <input
+                      type="range"
+                      aria-label="上下页边距"
+                      min={DENSITY_LIMITS.pageMarginVerticalMm.min}
+                      max={DENSITY_LIMITS.pageMarginVerticalMm.max}
+                      step={DENSITY_LIMITS.pageMarginVerticalMm.step}
+                      value={appearance.density.page_margin_vertical_mm}
+                      style={densityRangeStyle(
+                        appearance.density.page_margin_vertical_mm,
+                        DENSITY_LIMITS.pageMarginVerticalMm.min,
+                        DENSITY_LIMITS.pageMarginVerticalMm.max,
+                      )}
+                      onChange={(event) =>
+                        updateDensity({ page_margin_vertical_mm: Number(event.target.value) })
+                      }
+                    />
+                  </label>
+                  <label className="density-slider">
+                    <span>
+                      左右页边距
+                      <output>{appearance.density.page_margin_horizontal_mm} mm</output>
+                    </span>
+                    <input
+                      type="range"
+                      aria-label="左右页边距"
+                      min={DENSITY_LIMITS.pageMarginHorizontalMm.min}
+                      max={DENSITY_LIMITS.pageMarginHorizontalMm.max}
+                      step={DENSITY_LIMITS.pageMarginHorizontalMm.step}
+                      value={appearance.density.page_margin_horizontal_mm}
+                      style={densityRangeStyle(
+                        appearance.density.page_margin_horizontal_mm,
+                        DENSITY_LIMITS.pageMarginHorizontalMm.min,
+                        DENSITY_LIMITS.pageMarginHorizontalMm.max,
+                      )}
+                      onChange={(event) =>
+                        updateDensity({ page_margin_horizontal_mm: Number(event.target.value) })
+                      }
+                    />
+                  </label>
+                  <label className="density-slider">
+                    <span>
+                      行间距
+                      <output>{appearance.density.line_height.toFixed(2)}</output>
+                    </span>
+                    <input
+                      type="range"
+                      aria-label="行间距"
+                      min={DENSITY_LIMITS.lineHeight.min}
+                      max={DENSITY_LIMITS.lineHeight.max}
+                      step={DENSITY_LIMITS.lineHeight.step}
+                      value={appearance.density.line_height}
+                      style={densityRangeStyle(
+                        appearance.density.line_height,
+                        DENSITY_LIMITS.lineHeight.min,
+                        DENSITY_LIMITS.lineHeight.max,
+                      )}
+                      onChange={(event) =>
+                        updateDensity({ line_height: Number(event.target.value) })
+                      }
+                    />
+                  </label>
+                  <label className="density-slider">
+                    <span>
+                      段间距
+                      <output>{appearance.density.paragraph_spacing_percent}%</output>
+                    </span>
+                    <input
+                      type="range"
+                      aria-label="段间距"
+                      min={DENSITY_LIMITS.paragraphSpacingPercent.min}
+                      max={DENSITY_LIMITS.paragraphSpacingPercent.max}
+                      step={DENSITY_LIMITS.paragraphSpacingPercent.step}
+                      value={appearance.density.paragraph_spacing_percent}
+                      style={densityRangeStyle(
+                        appearance.density.paragraph_spacing_percent,
+                        DENSITY_LIMITS.paragraphSpacingPercent.min,
+                        DENSITY_LIMITS.paragraphSpacingPercent.max,
+                      )}
+                      onChange={(event) =>
+                        updateDensity({
+                          paragraph_spacing_percent: Number(event.target.value),
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="density-slider">
+                    <span>
+                      姓名与联系方式间距
+                      <output>{appearance.density.name_contact_gap_mm.toFixed(1)} mm</output>
+                    </span>
+                    <input
+                      type="range"
+                      aria-label="姓名与联系方式间距"
+                      min={DENSITY_LIMITS.nameContactGapMm.min}
+                      max={DENSITY_LIMITS.nameContactGapMm.max}
+                      step={DENSITY_LIMITS.nameContactGapMm.step}
+                      value={appearance.density.name_contact_gap_mm}
+                      style={densityRangeStyle(
+                        appearance.density.name_contact_gap_mm,
+                        DENSITY_LIMITS.nameContactGapMm.min,
+                        DENSITY_LIMITS.nameContactGapMm.max,
+                      )}
+                      onChange={(event) =>
+                        updateDensity({
+                          name_contact_gap_mm: Number(event.target.value),
+                        })
+                      }
+                    />
+                    <small>
+                      向左调会同步缩小照片和页眉高度，让下方内容整体上移。
+                    </small>
+                  </label>
+                  <label className="density-slider font-size-slider">
+                    <span>
+                      正文字号
+                      <output>{appearance.density.font_size_pt.toFixed(1)} pt</output>
+                    </span>
+                    <input
+                      type="range"
+                      aria-label="正文字号"
+                      min={DENSITY_LIMITS.fontSizePt.min}
+                      max={DENSITY_LIMITS.fontSizePt.max}
+                      step={DENSITY_LIMITS.fontSizePt.step}
+                      value={appearance.density.font_size_pt}
+                      style={densityRangeStyle(
+                        appearance.density.font_size_pt,
+                        DENSITY_LIMITS.fontSizePt.min,
+                        DENSITY_LIMITS.fontSizePt.max,
+                      )}
+                      onChange={(event) =>
+                        updateDensity({ font_size_pt: Number(event.target.value) })
+                      }
+                    />
+                    <small>建议最后调整；优先压缩页边距和段落留白。</small>
+                  </label>
+                  <label className="density-slider font-size-slider">
+                    <span>
+                      条目标题字号
+                      <output>
+                        {appearance.density.item_title_font_size_pt.toFixed(1)} pt
+                      </output>
+                    </span>
+                    <input
+                      type="range"
+                      aria-label="条目标题字号"
+                      min={DENSITY_LIMITS.itemTitleFontSizePt.min}
+                      max={DENSITY_LIMITS.itemTitleFontSizePt.max}
+                      step={DENSITY_LIMITS.itemTitleFontSizePt.step}
+                      value={appearance.density.item_title_font_size_pt}
+                      style={densityRangeStyle(
+                        appearance.density.item_title_font_size_pt,
+                        DENSITY_LIMITS.itemTitleFontSizePt.min,
+                        DENSITY_LIMITS.itemTitleFontSizePt.max,
+                      )}
+                      onChange={(event) =>
+                        updateDensity({
+                          item_title_font_size_pt: Number(event.target.value),
+                        })
+                      }
+                    />
+                    <small>建议比正文字号大 1–2 pt，以保持条目与要点的层级。</small>
+                  </label>
+                </div>
+                {(appearance.density.font_size_pt < 10 ||
+                  appearance.density.line_height < 1.34) && (
+                  <p className="density-caution" role="note">
+                    当前属于密集排版，导出后请按 100% 比例检查打印可读性。
+                  </p>
+                )}
+                {appearance.density.item_title_font_size_pt -
+                  appearance.density.font_size_pt <
+                  0.8 && (
+                  <p className="density-caution" role="note">
+                    条目标题与正文字号过于接近，建议至少保留 0.8 pt 的层级差。
+                  </p>
+                )}
+                <div className="density-footer-actions">
+                  <button
+                    type="button"
+                    className="text-button compact density-reset"
+                    onClick={() => applyDensityPreset("standard")}
+                  >
+                    恢复标准密度
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button inline-collapse-button"
+                    aria-label="从底部收起高级排版"
+                    title="收起高级排版"
+                    onClick={(event) => {
+                      const details = event.currentTarget.closest("details");
+                      if (details) details.open = false;
+                    }}
+                  >
+                    <ChevronUp size={15} />
+                  </button>
+                </div>
+              </details>
+              <label className="styled-select-field">
+                要点符号
+                <select
+                  value={appearance.bullet_style}
+                  onChange={(event) =>
+                    updateAppearance({ bullet_style: event.target.value as BulletStyle })
+                  }
+                >
+                  {BULLET_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </section>
+
           </div>
-
-          <SortableList
-            items={document.sections}
-            className="section-list-editor"
-            onChange={(sections) =>
-              replaceDocument((current) => ({ ...current, sections }))
-            }
-            renderItem={(section, handle) => (
-              <SectionEditor
-                section={section}
-                handle={handle}
-                onChange={updateSection}
-                onDeleteSection={() => deleteSection(section.id)}
-                onDeleteItem={(itemId) => deleteItem(section.id, itemId)}
-                onDeleteBullet={(itemId, bulletId) =>
-                  deleteBullet(section.id, itemId, bulletId)
-                }
-                onOpenItemLibrary={() =>
-                  void openContentLibrary({ mode: "item", sectionId: section.id })
-                }
-                onOpenBulletLibrary={(itemId) =>
-                  void openContentLibrary({
-                    mode: "bullet",
-                    sectionId: section.id,
-                    itemId,
-                  })
-                }
-                onOpenItemVersions={() =>
-                  void openContentLibrary(
-                    { mode: "item", sectionId: section.id },
-                    "versions",
-                  )
-                }
-              />
-            )}
-          />
-          <button
-            type="button"
-            className="add-section-button"
-            onClick={() =>
-              replaceDocument((current) => ({
-                ...current,
-                sections: [
-                  ...current.sections,
-                  { id: uid(), kind: "custom", title: "新模块", items: [] },
-                ],
-              }))
-            }
-          >
-            <Plus size={17} /> 添加模块
-          </button>
         </aside>
 
         <section
-          ref={previewPanelRef}
+          ref={panelRef}
           className="preview-panel"
           aria-label="简历预览区域"
         >
           <div className="preview-meta">
-            <div>
-              <span className="eyebrow">LIVE A4 PREVIEW</span>
-              <strong>实时成品预览</strong>
+            <div className="preview-label">
+              <Eye size={17} /><strong>实时预览</strong><span>A4</span>
             </div>
             <div className="preview-meta-actions">
               <div
@@ -1313,20 +1280,26 @@ export function EditorPage() {
                 aria-live="polite"
               >
                 {pageCount === 1
-                  ? "1 页 · 单页完成"
+                  ? <><CircleCheck size={15} />1 页</>
                   : pageCount === 2
                     ? "2 页 · 超出单页"
                     : pageCount > 2
                       ? `${pageCount} 页 · 建议精简`
                       : "– 页"}
               </span>
+              <button className="icon-button subtle" aria-label="适应预览宽度" title="适应预览宽度"
+                aria-pressed={fitting} onClick={autoFit}>
+                <Maximize2 size={16} />
+              </button>
             </div>
           </div>
-          <PagedPreview
-            document={document}
-            zoom={previewZoom}
-            onPageCount={setPageCount}
-          />
+          <div className="preview-canvas" ref={canvasRef}>
+            <PagedPreview
+              document={document}
+              zoom={previewZoom}
+              onPageCount={setPageCount}
+            />
+          </div>
         </section>
       </div>
     </main>

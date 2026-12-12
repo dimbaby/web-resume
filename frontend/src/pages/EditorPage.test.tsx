@@ -209,6 +209,21 @@ describe("EditorPage reliability", () => {
     vi.clearAllMocks();
   });
 
+  it("switches outline and layout panels without changing the document", async () => {
+    renderEditor();
+    await screen.findByDisplayValue("初始版本");
+    const section = screen.getByRole("button", { name: "项目经历" });
+    expect(section).toHaveAttribute("aria-current", "true");
+    fireEvent.click(screen.getByRole("button", { name: "模板排版" }));
+    expect(screen.getByRole("button", { name: "单页密集" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "基本信息" }));
+    expect(screen.getByRole("combobox", { name: "简历语言" })).toBeVisible();
+    fireEvent.click(section);
+    expect(screen.getByText("示例项目")).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "简历语言" })).toBeNull();
+    expect(apiMock.save).not.toHaveBeenCalled();
+  });
+
   it("serializes rapid saves and carries the returned revision forward", async () => {
     vi.useFakeTimers();
     const firstSave = deferred<ResumeDocument>();
@@ -257,6 +272,7 @@ describe("EditorPage reliability", () => {
     renderEditor();
     await act(async () => undefined);
 
+    fireEvent.click(screen.getByRole("button", { name: "基本信息" }));
     const language = screen.getByRole("combobox", { name: "简历语言" });
     expect(language).toHaveValue("zh");
     fireEvent.change(language, { target: { value: "en" } });
@@ -400,6 +416,7 @@ describe("EditorPage reliability", () => {
     renderEditor();
     await act(async () => undefined);
 
+    fireEvent.click(screen.getByRole("button", { name: "模板排版" }));
     fireEvent.click(screen.getByRole("button", { name: "单页密集" }));
     expect(screen.getByRole("button", { name: "单页密集" })).toHaveAttribute(
       "aria-pressed",
@@ -450,6 +467,7 @@ describe("EditorPage reliability", () => {
     renderEditor();
     await screen.findByDisplayValue("初始版本");
 
+    fireEvent.click(screen.getByRole("button", { name: "模板排版" }));
     const details = screen.getByText("高级排版", { selector: "summary span" })
       .closest("details");
     expect(details).not.toBeNull();
@@ -465,6 +483,8 @@ describe("EditorPage reliability", () => {
     renderEditor();
     await act(async () => undefined);
 
+    fireEvent.click(screen.getByRole("button", { name: "模板排版" }));
+    fireEvent.click(screen.getByText("高级排版"));
     fireEvent.change(screen.getByRole("slider", { name: "左右页边距" }), {
       target: { value: "15" },
     });
