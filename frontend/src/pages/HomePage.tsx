@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  ArchiveRestore, Files, HardDrive, History, LayoutGrid, List, Search, SquarePen,
   DatabaseBackup,
   FileText,
   FolderOpen,
@@ -10,6 +11,9 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { Brand } from "../components/Brand";
+import { ResumeThumbnail } from "../components/ResumeThumbnail";
+import "./home.css";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { NameDialog } from "../components/NameDialog";
 import { resumeLanguageLabel } from "../resumeLanguage";
@@ -77,7 +81,7 @@ export function HomePage() {
                 updated_at: saved.updated_at,
               }
             : value,
-        ),
+        ).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)),
       );
       setError("");
     } catch (reason) {
@@ -145,53 +149,170 @@ export function HomePage() {
     }
   }
 
+  const [deleted, setDeleted] = useState(false);
+  const [query, setQuery] = useState("");
+  const [language, setLanguage] = useState<"all" | "zh" | "en">("all");
+  const [view, setView] = useState<"grid" | "list">("grid");
+  const library = deleted ? trash : resumes;
+  const needle = query.trim().toLocaleLowerCase();
+  const visible = library.filter((resume) =>
+    (language === "all" || resume.language === language) &&
+    [resume.title, resume.source_filename].some((text) => text.toLocaleLowerCase().includes(needle)),
+  );
+  const latest = resumes[0];
+
+  function resetFilters() {
+    setQuery("");
+    setLanguage("all");
+  }
+
+  function openLibrary(showTrash: boolean) {
+    setDeleted(showTrash);
+    setNotice("");
+    resetFilters();
+  }
+
   return (
     <main className="home-page">
-      <header className="home-header">
-        <div>
-          <span className="eyebrow">LOCAL RESUME STUDIO</span>
-          <h1>把一份简历，变成每个岗位的合身版本。</h1>
-          <p>导入 Markdown 或 DOCX，重排内容，边改边看，最后下载 A4 PDF。</p>
-        </div>
-        <div className="home-header-actions">
-          <button type="button" className="secondary-button" onClick={() => void downloadBackup()}>
-            <DatabaseBackup size={17} /> 备份
+      <aside className="home-sidebar">
+        <Brand />
+        <nav aria-label="工作空间">
+          <span>工作空间</span>
+          <button aria-current={!deleted ? "page" : undefined} onClick={() => openLibrary(false)}>
+            <Files size={18} /> 我的简历 <small>{resumes.length}</small>
           </button>
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => restoreRef.current?.click()}
-          >
-            <RotateCcw size={17} /> 恢复
+          <button aria-current={deleted ? "page" : undefined} onClick={() => openLibrary(true)}>
+            <Trash2 size={18} /> 回收站 {trash.length > 0 && <small>{trash.length}</small>}
           </button>
-          <button
-            type="button"
-            className="primary-button large"
-            disabled={importing}
-            onClick={() => inputRef.current?.click()}
-          >
-            <Upload size={18} /> {importing ? "正在解析…" : "导入简历"}
+        </nav>
+        <nav aria-label="数据管理">
+          <span>数据管理</span>
+          <button onClick={() => void downloadBackup()}>
+            <DatabaseBackup size={18} /> 备份数据
           </button>
-        </div>
-        <input
-          ref={inputRef}
-          hidden
-          type="file"
-          accept=".md,.markdown,.docx"
-          onChange={(event) => importFile(event.target.files?.[0])}
-        />
-        <input
-          ref={restoreRef}
-          hidden
-          type="file"
-          accept=".zip,application/zip"
-          onChange={(event) => setRestoreFile(event.target.files?.[0] ?? null)}
-        />
-      </header>
+          <button onClick={() => restoreRef.current?.click()}>
+            <ArchiveRestore size={18} /> 恢复备份
+          </button>
+        </nav>
+        <span className="storage"><HardDrive size={16} /> 本地存储</span>
+      </aside>
+      <section className="archive">
+        <header className="archive-heading">
+          <h1>{deleted ? "回收站" : "我的简历"}</h1>
+          <span className="count-pill">{library.length}</span>
+          {!deleted && (
+            <button className="primary-button" disabled={importing} onClick={() => inputRef.current?.click()}
+              title="导入 Markdown 或 DOCX">
+              <Upload size={17} /> {importing ? "正在解析…" : "导入简历"}
+            </button>
+          )}
+        </header>
+        <input ref={inputRef} hidden type="file" accept=".md,.markdown,.docx"
+          onChange={(event) => importFile(event.target.files?.[0])} />
+        <input ref={restoreRef} hidden type="file" accept=".zip,application/zip"
+          onChange={(event) => setRestoreFile(event.target.files?.[0] ?? null)} />
 
-      {error && <div className="error-banner">{error}</div>}
-      {notice && <div className="notice-banner">{notice}</div>}
+        {error && <div className="error-banner" role="alert">{error}</div>}
+        {notice && <div className="notice-banner" role="status">{notice}</div>}
 
+        {!loading && latest && !deleted && !needle && language === "all" && (
+          <section className="recent-resume">
+            <div>
+              <span><History size={16} />最近编辑</span>
+              <h2 title={latest.title}>{latest.title}</h2>
+              <p>{formatTime(latest.updated_at)} 更新　·　{latest.section_count} 个模块　·　{resumeLanguageLabel(latest.language, true)}</p>
+              <button className="primary-button" onClick={() => navigate("/edit/" + latest.id)}>
+                <SquarePen size={16} /> 继续编辑
+              </button>
+            </div>
+            <div className="paper-stack">
+              <ResumeThumbnail resume={latest} />
+            </div>
+          </section>
+        )}
+
+        {!loading && library.length > 0 && (
+          <div className="archive-toolbar">
+            <h2>{deleted ? "已删除" : "全部版本"}</h2>
+            <div className="language-options" role="group" aria-label="筛选简历语言">
+              {(["all", "zh", "en"] as const).map((key) => (
+                <button key={key} aria-pressed={key === language} onClick={() => setLanguage(key)}>
+                  {{ all: "全部", zh: "中文", en: "英文" }[key]}
+                </button>
+              ))}
+            </div>
+            <label className="archive-search">
+              <Search size={16} />
+              <input type="search" value={query} aria-label="搜索简历" placeholder="搜索简历名称或文件…"
+                onChange={(event) => setQuery(event.target.value)} />
+            </label>
+            {!deleted && (
+              <div className="view-switch" role="group" aria-label="切换视图">
+                <button aria-pressed={view === "grid"} aria-label="网格视图" title="网格视图" onClick={() => setView("grid")}><LayoutGrid size={17} /></button>
+                <button aria-pressed={view === "list"} aria-label="列表视图" title="列表视图" onClick={() => setView("list")}><List size={18} /></button>
+              </div>
+            )}
+          </div>
+        )}
+        {loading ? (
+          <div className="empty-library" role="status">正在读取本地版本库…</div>
+        ) : library.length === 0 ? (
+          <div className="empty-library">
+            {deleted ? <Trash2 size={32} /> : <FolderOpen size={36} />}
+            <strong>{deleted ? "回收站为空" : "导入第一份简历"}</strong>
+            {!deleted && <>
+              <span>支持 Markdown 和 DOCX。导入后可选择要保留的模块、经历和要点。</span>
+              <button className="primary-button" disabled={importing} onClick={() => inputRef.current?.click()}>选择文件</button>
+            </>}
+          </div>
+        ) : !visible.length ? (
+          <div className="empty-library">
+            <Search size={30} /><strong>没有找到符合条件的简历</strong>
+            <button className="text-button" onClick={resetFilters}>清除筛选</button>
+          </div>
+        ) : (
+          <div className={deleted || view === "list" ? "resume-list" : "resume-grid"}>
+            {visible.map((resume) => (
+              <article className="resume-card" key={resume.id}>
+                {!deleted && (
+                  <button className="open-resume" aria-label={"编辑 " + resume.title}
+                    onClick={() => navigate("/edit/" + resume.id)} />
+                )}
+                {!deleted && view === "grid" ? (
+                  <div className="resume-cover"><ResumeThumbnail resume={resume} /></div>
+                ) : <FileText size={23} />}
+                <div className="resume-card-copy">
+                  <div className="resume-card-title-row">
+                    <h3 title={resume.title}>{resume.title}</h3>
+                    <span className="resume-language-badge">{resumeLanguageLabel(resume.language, true)}</span>
+                  </div>
+                  <span>
+                    {deleted ? "移入回收站于 " + formatTime(resume.deleted_at || resume.updated_at) :
+                      resume.section_count + " 个模块 · " + formatTime(resume.updated_at) + " 更新"}
+                  </span>
+                </div>
+                {(deleted || view === "list") && <span className="source-filename">{resume.source_filename || "手动创建"}</span>}
+                <div className="resume-card-actions">
+                  {deleted ? (
+                    <button className="icon-button subtle" aria-label={"恢复 " + resume.title} title="恢复" onClick={() => void restoreResume(resume)}>
+                      <RotateCcw size={16} />
+                    </button>
+                  ) : (
+                    <button className="icon-button subtle" aria-label={"重命名 " + resume.title} title="重命名" onClick={() => setRenameTarget(resume)}>
+                      <Pencil size={15} />
+                    </button>
+                  )}
+                  <button className="icon-button subtle danger" title={deleted ? "永久删除" : "移入回收站"}
+                    aria-label={(deleted ? "永久删除 " : "删除 ") + resume.title}
+                    onClick={() => deleted ? setPurgeTarget(resume) : setDeleteTarget(resume)}>
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
       {renameTarget && (
         <NameDialog
           title="重命名简历版本"
@@ -249,131 +370,6 @@ export function HomePage() {
         />
       )}
 
-      <section className="library-section">
-        <div className="section-label-row">
-          <div>
-            <span className="eyebrow">VERSION LIBRARY</span>
-            <h2>我的简历版本</h2>
-          </div>
-          <span className="count-pill">{resumes.length} 份</span>
-        </div>
-
-        {loading ? (
-          <div className="empty-library">正在读取本地版本库…</div>
-        ) : resumes.length === 0 ? (
-          <button
-            type="button"
-            className="empty-library import-dropzone"
-            onClick={() => inputRef.current?.click()}
-          >
-            <FolderOpen size={36} />
-            <strong>还没有简历版本</strong>
-            <span>导入当前的 Markdown 或 DOCX，建立第一份基础版。</span>
-          </button>
-        ) : (
-          <div className="resume-grid">
-            {resumes.map((resume) => (
-              <article className="resume-card" key={resume.id}>
-                <button
-                  type="button"
-                  className="resume-card-main"
-                  onClick={() => navigate(`/edit/${resume.id}`)}
-                >
-                  <div className="resume-card-icon">
-                    <FileText size={23} />
-                  </div>
-                  <div className="resume-card-copy">
-                    <div className="resume-card-title-row">
-                      <h3>{resume.title}</h3>
-                      <span className={`resume-language-badge language-${resume.language}`}>
-                        {resumeLanguageLabel(resume.language, true)}
-                      </span>
-                    </div>
-                    <p>{resume.source_filename || "手动创建"}</p>
-                    <span>
-                      {resume.section_count} 个模块 · 更新于 {formatTime(resume.updated_at)}
-                    </span>
-                  </div>
-                  <span className="resume-card-arrow">↗</span>
-                </button>
-                <div className="resume-card-actions" aria-label={`${resume.title} 版本管理`}>
-                  <button
-                    type="button"
-                    className="icon-button subtle"
-                    aria-label={`重命名 ${resume.title}`}
-                    title="重命名"
-                    onClick={() => setRenameTarget(resume)}
-                  >
-                    <Pencil size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-button danger subtle"
-                    aria-label={`删除 ${resume.title}`}
-                    title="删除"
-                    onClick={() => setDeleteTarget(resume)}
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {trash.length > 0 && (
-        <section className="library-section trash-section">
-          <div className="section-label-row">
-            <div>
-              <span className="eyebrow">RECYCLE BIN</span>
-              <h2>回收站</h2>
-            </div>
-            <span className="count-pill">{trash.length} 份</span>
-          </div>
-          <div className="resume-grid">
-            {trash.map((resume) => (
-              <article className="resume-card" key={resume.id}>
-                <div className="resume-card-main trash-card-main">
-                  <div className="resume-card-icon">
-                    <FileText size={23} />
-                  </div>
-                  <div className="resume-card-copy">
-                    <div className="resume-card-title-row">
-                      <h3>{resume.title}</h3>
-                      <span className={`resume-language-badge language-${resume.language}`}>
-                        {resumeLanguageLabel(resume.language, true)}
-                      </span>
-                    </div>
-                    <p>{resume.source_filename || "手动创建"}</p>
-                    <span>移入回收站于 {formatTime(resume.updated_at)}</span>
-                  </div>
-                </div>
-                <div className="resume-card-actions" aria-label={`${resume.title} 回收站操作`}>
-                  <button
-                    type="button"
-                    className="icon-button subtle"
-                    aria-label={`恢复 ${resume.title}`}
-                    title="恢复"
-                    onClick={() => void restoreResume(resume)}
-                  >
-                    <RotateCcw size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-button danger subtle"
-                    aria-label={`永久删除 ${resume.title}`}
-                    title="永久删除"
-                    onClick={() => setPurgeTarget(resume)}
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
     </main>
   );
 }
