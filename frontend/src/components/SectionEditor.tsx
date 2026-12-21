@@ -374,7 +374,7 @@ export function SectionEditor({
                   title="收起条目"
                   onClick={(event) => {
                     const header = event.currentTarget.closest(".item-editor")!.querySelector<HTMLButtonElement>(".item-editor-identity")!;
-                    toggleInPlace(header, () => toggleItemCollapsed(item.id), { fromBottom: true });
+                    toggleInPlace(header, () => toggleItemCollapsed(item.id), { fromBottom: event.currentTarget });
                   }}
                 >
                   <ChevronUp size={15} />
@@ -466,7 +466,7 @@ export function SectionEditor({
                 title="收起模块"
                 onClick={(event) => {
                   const header = event.currentTarget.closest(".section-editor")!.querySelector<HTMLButtonElement>(".section-toggle")!;
-                  toggleInPlace(header, () => setExpanded(false), { fromBottom: true });
+                  toggleInPlace(header, () => setExpanded(false), { fromBottom: event.currentTarget });
                 }}
               >
                 <ChevronUp size={15} />

@@ -4,11 +4,41 @@ import { flushSync } from "react-dom";
 // Reserve only the missing space, and release it as the user scrolls back up.
 const releaseSpace = new WeakMap<HTMLElement, () => void>();
 
+export function clearFoldSpace(host: HTMLElement) {
+  releaseSpace.get(host)?.();
+  groups.delete(host);
+}
+
 function restoreScroll(host: HTMLElement, top: number) {
   const page = host.matches(".import-review-page");
   const scroller = page ? document.scrollingElement : host;
   if (!scroller) return;
-  releaseSpace.get(host)?.();
+  clearFoldSpace(host);
+  if (top < 0) {
+    // A shortcut near the end of the first item can place its heading below
+    // the natural top of the document. Consume this inset on the next scroll.
+    let inset = -top;
+    const clear = () => {
+      host.removeEventListener("scroll", consume);
+      host.style.removeProperty("--fold-inset");
+      releaseSpace.delete(host);
+    };
+    function consume() {
+      if (host.scrollTop <= 0) return;
+      const offset = host.scrollTop - inset;
+      if (offset >= 0) clear();
+      else {
+        inset = -offset;
+        host.style.setProperty("--fold-inset", inset + "px");
+      }
+      host.scrollTop = Math.max(0, offset);
+    }
+    host.style.setProperty("--fold-inset", inset + "px");
+    host.scrollTop = 0;
+    host.addEventListener("scroll", consume, { passive: true });
+    releaseSpace.set(host, clear);
+    return;
+  }
   if (top + scroller.clientHeight > scroller.scrollHeight) {
     // scrollHeight is at least clientHeight, even for a mostly empty panel.
     const probe = scroller.clientHeight;
@@ -36,41 +66,91 @@ function restoreScroll(host: HTMLElement, top: number) {
   scroller.scrollTop = top;
 }
 
+// A fixed toolbar stays visible even when the entire list above the current
+// item changes height. Reuse that item on the reverse toggle, until scrolling.
+const groups = new WeakMap<HTMLElement, {
+  row: HTMLElement;
+  scrollTop: number;
+  offset: number;
+}>();
+
+function groupAnchor(button: HTMLElement, host: HTMLElement) {
+  const section = button.closest(".section-editor-body");
+  const toolbar = button.closest(".item-list-toolbar");
+  if (!section || !toolbar) return;
+  const rows = Array.from(section.querySelectorAll<HTMLElement>(".item-editor"));
+  const top = toolbar.getBoundingClientRect().bottom;
+  const bottom = host.getBoundingClientRect().bottom;
+  return rows.find((row) => {
+    const y = row.getBoundingClientRect().top;
+    return y >= top && y < bottom;
+  }) ?? rows.find((row) => row.getBoundingClientRect().bottom > top);
+}
+
 export function toggleInPlace(
   anchor: HTMLElement,
   change: () => void,
-  options: { fromBottom?: boolean; group?: boolean } = {},
+  options: { fromBottom?: HTMLElement; group?: boolean } = {},
 ) {
   const host = anchor.closest<HTMLElement>(".editor-scroll, .content-library-list, .import-review-page");
   if (!host) return change();
   const page = host.matches(".import-review-page");
-  const top = page ? window.scrollY : host.scrollTop;
-  const edge = page ? 0 : host.getBoundingClientRect().top;
-  const toolbar = anchor.closest(".section-editor-body")?.querySelector(".item-list-toolbar");
-  const sticky = anchor.closest("article")?.querySelector<HTMLElement>(".content-library-card-header:has(.library-add-item)");
-  const cover = sticky && getComputedStyle(sticky).position === "sticky" ? sticky.offsetHeight : 0;
-  const visibleTop = toolbar ? toolbar.getBoundingClientRect().bottom : edge + cover;
-  const entries = options.group ? Array.from(host.querySelectorAll<HTMLElement>(".item-editor")) : [];
-  const bottom = host.getBoundingClientRect().bottom;
-  const entry = entries.find((el) => {
-    const y = el.getBoundingClientRect().top;
-    return y >= visibleTop && y < bottom;
-  }) ?? entries.find((el) => el.getBoundingClientRect().bottom > visibleTop);
-  const target = entry ?? anchor;
-  const before = target.getBoundingClientRect().top;
-  const wanted = Math.max(visibleTop + 6, before);
-  flushSync(change);
-  if (!target.isConnected) return;
-  let next = top;
-  if (entry || options.fromBottom) {
-    const after = target.getBoundingClientRect().top;
-    next = (page ? window.scrollY : host.scrollTop) + after - wanted;
-    // When the whole group shrinks, keep its sticky controls pinned too.
-    if (entry && toolbar) {
-      const range = toolbar.parentElement!.getBoundingClientRect().top - edge + host.scrollTop;
-      next = Math.max(next, Math.min(top, range));
+  const scroller = page ? document.scrollingElement : host;
+  if (!scroller) return change();
+  const inset = parseFloat(host.style.getPropertyValue("--fold-inset")) || 0;
+  const top = scroller.scrollTop - inset;
+  const previous = options.group ? groups.get(host) : undefined;
+  const restore = previous && previous.scrollTop === top && host.contains(previous.row)
+    ? previous : undefined;
+  const row = restore?.row ?? (options.group ? groupAnchor(anchor, host) : undefined);
+  const target = row ?? anchor;
+  const before = target.getBoundingClientRect();
+  const trigger = options.fromBottom;
+  let wanted = before.top;
+  let toolbarLimit = 0;
+  if (row || trigger) {
+    const toolbar = anchor.closest(".section-editor-body")?.querySelector(".item-list-toolbar");
+    const sticky = anchor.closest("article")?.querySelector<HTMLElement>(".content-library-card-header:has(.library-add-item)");
+    const cover = sticky && getComputedStyle(sticky).position === "sticky" ? sticky.offsetHeight : 0;
+    const edge = host.getBoundingClientRect();
+    const visibleTop = toolbar?.getBoundingClientRect().bottom ?? edge.top + cover;
+    if (row && toolbar) {
+      const start = toolbar.parentElement!.getBoundingClientRect().top - edge.top + top;
+      toolbarLimit = Math.min(top, Math.ceil(start));
+    }
+    if (restore) {
+      wanted = edge.top + restore.offset;
+    } else if (before.top < visibleTop) {
+      // Keep a visible heading still. For a long item, replace the disappearing
+      // bottom shortcut with the heading at the same height, not at the top.
+      if (trigger) {
+        const button = trigger.getBoundingClientRect();
+        wanted = Math.max(visibleTop, Math.min(
+          button.top + (button.height - before.height) / 2,
+          edge.bottom - before.height,
+        ));
+      } else {
+        wanted = visibleTop;
+      }
     }
   }
-  restoreScroll(host, Math.max(0, next));
-  if (options.fromBottom) anchor.focus({ preventScroll: true });
+
+  flushSync(change);
+  if (!target.isConnected) return;
+  // Normal disclosures only change the content below the heading. Restore the
+  // original offset even if the browser clamped it while applying the update.
+  let next = top;
+  if (row || wanted !== before.top) {
+    const after = target.getBoundingClientRect().top;
+    next = scroller.scrollTop - inset + after - wanted;
+  }
+  restoreScroll(host, row ? Math.max(toolbarLimit, next) : next);
+  if (row) {
+    groups.set(host, {
+      row,
+      scrollTop: host.scrollTop - (parseFloat(host.style.getPropertyValue("--fold-inset")) || 0),
+      offset: before.top - host.getBoundingClientRect().top,
+    });
+  }
+  if (trigger) anchor.focus({ preventScroll: true });
 }

@@ -21,7 +21,7 @@ import {
 } from "../components/ContentLibraryDialog";
 import { NameDialog } from "../components/NameDialog";
 import { PagedPreview } from "../components/PagedPreview";
-import { toggleInPlace } from "../components/toggleInPlace";
+import { clearFoldSpace, toggleInPlace } from "../components/toggleInPlace";
 import { SectionEditor } from "../components/SectionEditor";
 import { Brand } from "../components/Brand";
 import { ResumeOutline } from "../components/ResumeOutline";
@@ -435,7 +435,10 @@ export function EditorPage() {
     setJump(undefined);
     setCollapsed(false);
     setShowStyle(false);
-    if (contentRef.current) contentRef.current.scrollTop = 0;
+    if (contentRef.current) {
+      clearFoldSpace(contentRef.current);
+      contentRef.current.scrollTop = 0;
+    }
   }
 
   function addSection() {
@@ -1191,7 +1194,7 @@ export function EditorPage() {
                       const details = event.currentTarget.closest("details");
                       const summary = details?.querySelector("summary");
                       if (details && summary) {
-                        toggleInPlace(summary, () => { details.open = false; }, { fromBottom: true });
+                        toggleInPlace(summary, () => { details.open = false; }, { fromBottom: event.currentTarget });
                       }
                     }}
                   >

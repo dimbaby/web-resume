@@ -10,6 +10,7 @@ import type {
 } from "../types";
 import { plain } from "../utils";
 import { LibraryResults } from "./LibraryResults";
+import { toggleInPlace } from "./toggleInPlace";
 import { useDialogFocus } from "./useDialogFocus";
 
 export type ContentLibraryTarget =
@@ -322,7 +323,10 @@ export function ContentLibraryDialog({
           {selected.size > 0 ? (
             <>
               <button type="button" className="text-button compact" aria-expanded={reviewing}
-                onClick={() => setReviewing(!reviewing)}>已选 {selected.size} 条{reviewing ? <ChevronDown size={16} /> : <ChevronUp size={16} />}</button>
+                onClick={(event) => {
+                  const list = dialogRef.current?.querySelector<HTMLElement>(".content-library-list");
+                  toggleInPlace(list ?? event.currentTarget, () => setReviewing(!reviewing));
+                }}>已选 {selected.size} 条{reviewing ? <ChevronDown size={16} /> : <ChevronUp size={16} />}</button>
               <button type="button" className="text-button compact" onClick={() => { setSelected(new Map()); setReviewing(false); }}>清空</button>
               <button type="button" className="primary-button" disabled={loading || Boolean(error)}
                 onClick={() => {

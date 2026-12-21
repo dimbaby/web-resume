@@ -161,6 +161,12 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); box-sh
 .editor-scroll, .content-library-list, .import-review-page {
   overflow-anchor: none;
 }
+.editor-scroll::before, .content-library-list::before {
+  content: "";
+  display: block;
+  height: var(--fold-inset, 0px);
+  pointer-events: none;
+}
 .editor-scroll::after, .content-library-list::after, .import-review-page::after {
   content: "";
   display: block;

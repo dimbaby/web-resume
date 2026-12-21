@@ -3,7 +3,7 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { bulletFingerprint, itemFingerprint } from "../contentLibrary";
 import { resumeLanguageLabel } from "../resumeLanguage";
 import type { LibraryEntry, ResumeBullet, ResumeItem, RichTextSpan } from "../types";
-import { toggleInPlace } from "./toggleInPlace";
+import { clearFoldSpace, toggleInPlace } from "./toggleInPlace";
 import { itemHeading, plain } from "../utils";
 
 const VISIBLE_BULLETS = 5;
@@ -81,7 +81,10 @@ export function LibraryResults({
   }, [entries, query, onlyNew, bulletMode, targetItem, existingItems, existingBullets, initialBullets]);
 
   useLayoutEffect(() => {
-    if (list.current) list.current.scrollTop = 0;
+    if (list.current) {
+      clearFoldSpace(list.current);
+      list.current.scrollTop = 0;
+    }
     if (indexPanel.current) {
       indexPanel.current.scrollTop = 0;
       indexPanel.current.scrollLeft = 0;
@@ -99,6 +102,7 @@ export function LibraryResults({
     const panel = list.current;
     const card = panel?.children[index];
     if (!card || !panel) return;
+    clearFoldSpace(panel);
     panel.scrollTop += card.getBoundingClientRect().top - panel.getBoundingClientRect().top;
     setActive(index);
   }
@@ -254,7 +258,7 @@ export function LibraryResults({
                   aria-label="从底部收起其余要点"
                   onClick={(event) => {
                     const button = event.currentTarget.closest("article")!.querySelector<HTMLButtonElement>("[aria-expanded]")!;
-                    toggleInPlace(button, toggleDetails, { fromBottom: true });
+                    toggleInPlace(button, toggleDetails, { fromBottom: event.currentTarget });
                   }}>
                   <ChevronUp size={15} /> 收起
                 </button>
