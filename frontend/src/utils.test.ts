@@ -77,6 +77,33 @@ describe("rich text helpers", () => {
     }
   });
 
+  it("does not let a broken emphasis marker absorb the next bold phrase", () => {
+    for (const prefix of ["**重点*", "*重点**", "**重点", "重点**", "重点*", "**Score*"]) {
+      const spans = parseInlineMarkdown(prefix + " 及 **结果**");
+      expect(plain(spans)).toBe(prefix + " 及 结果");
+      expect(spans.at(-1)).toMatchObject({ text: "结果", bold: true });
+      expect(inlineMarkdownSource(structuredClone(spans))).toBe(prefix + " 及 **结果**");
+    }
+  });
+
+  it("keeps technical stars inside emphasis and does not pair across neighboring phrases", () => {
+    const spans = parseInlineMarkdown("**A* 与 2*3**，**Score*和**Result**");
+    expect(spans).toEqual([
+      ...rich("A* 与 2*3", { bold: true }),
+      ...rich("，**Score*和"),
+      ...rich("Result", { bold: true }),
+    ]);
+  });
+
+  it("keeps exact editing syntax separate from serialized spans and inherited styles", () => {
+    const source = String.raw`**A** **B** 和 C:\Tools\bin`;
+    const inherited = { bold: true, italic: false };
+    const spans = parseInlineMarkdown(source, inherited);
+    expect(inlineMarkdownSource(spans, inherited)).toBe(source);
+    expect(structuredClone(spans)).toEqual(rich(String.raw`A B 和 C:\Tools\bin`, inherited));
+    expect(inlineMarkdownSource(spans)).toBe(String.raw`**A B 和 C:\\Tools\\bin**`);
+  });
+
   it("supports Chinese text touching a strong marker and line-local emphasis", () => {
     const source = "**专业：**统计学\n第二行 *说明*";
     const spans = parseInlineMarkdown(source);

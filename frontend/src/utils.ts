@@ -67,9 +67,16 @@ function findClosingMarker(
       index += 1;
       continue;
     }
-    if (!source.startsWith(marker, index)) continue;
+    if (source[index] !== "*") continue;
+    // A partially deleted delimiter must not consume the next emphasis run.
+    // Keep technical asterisks (A*, 2*3) inside emphasized text literal.
+    const run = markerAt(source, index);
+    if (run === "*" && marker !== "*" && isAsciiWord(source[index - 1])) {
+      if (isAsciiWord(source[index + 1]) || !isAsciiWord(source[index - 2])) continue;
+    }
+    if (run.length < marker.length || (marker === "*" && run === "**")) return -1;
     const content = source.slice(contentStart, index);
-    if (!content || /^\s|\s$/.test(content)) continue;
+    if (!content || /^\s|\s$/.test(content)) return -1;
     if (marker === "*" && isAsciiWord(source[index + marker.length])) {
       continue;
     }
@@ -77,6 +84,10 @@ function findClosingMarker(
   }
   return -1;
 }
+
+// Edits replace the spans array. Keep the exact input for its lifetime, including
+// across autosaves, reordering and folding. This draft never enters JSON or PDF.
+const drafts = new WeakMap<RichTextSpan[], { source: string; style: TextStyle }>();
 
 /** Parse the deliberately small Markdown subset supported by resume fields. */
 export function parseInlineMarkdown(
@@ -147,6 +158,7 @@ export function parseInlineMarkdown(
   }
 
   flushPlain();
+  drafts.set(spans, { source, style: inheritedStyle });
   return spans;
 }
 
@@ -206,6 +218,11 @@ export function inlineMarkdownSource(
   spans: RichTextSpan[],
   inheritedStyle: TextStyle = DEFAULT_TEXT_STYLE,
 ) {
+  const draft = drafts.get(spans);
+  if (draft && draft.style.bold === inheritedStyle.bold && draft.style.italic === inheritedStyle.italic) {
+    return draft.source;
+  }
+
   return spans
     .map((span) => {
       const bold = Boolean(span.bold) && !inheritedStyle.bold;

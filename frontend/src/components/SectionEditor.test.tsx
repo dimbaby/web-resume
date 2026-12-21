@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResumeSection } from "../types";
@@ -295,6 +296,38 @@ describe("SectionEditor", () => {
         ],
       }),
     );
+  });
+
+  it("keeps the typed Markdown and caret while deleting individual markers in a long bullet", () => {
+    const tail = "继续保留原文和  空格。".repeat(40);
+    function Editor() {
+      const [value, setValue] = useState<ResumeSection>({
+        ...section, items: [{ ...section.items[0], bullets: [{ id: "point", content: [] }] }],
+      });
+      return <SectionEditor section={value} expanded onChange={setValue}
+        onDeleteSection={vi.fn()} onDeleteItem={vi.fn()} onDeleteBullet={vi.fn()}
+        onOpenItemLibrary={vi.fn()} onOpenBulletLibrary={vi.fn()} onOpenItemVersions={vi.fn()} />;
+    }
+    render(<Editor />);
+    const field = () => screen.getByLabelText<HTMLTextAreaElement>("描述要点");
+    const source = (part: string) => part + "与**第二段**" + tail;
+    field().focus();
+    for (const [part, caret] of [
+      ["**重点**", 6], ["**重点*", 5], ["**重点", 4], ["*重点", 1], ["重点", 0],
+      ["*重点", 1], ["**重点", 2], ["**重点*", 5], ["**重点**", 6],
+    ] as const) {
+      fireEvent.change(field(), { target: { value: source(part), selectionStart: caret, selectionEnd: caret } });
+      expect(field()).toHaveValue(source(part));
+      expect([field().selectionStart, field().selectionEnd]).toEqual([caret, caret]);
+    }
+    fireEvent.change(field(), { target: { value: source("**重点*") } });
+    fireEvent.click(screen.getByRole("button", { name: /折叠条目/ }));
+    fireEvent.click(screen.getByRole("button", { name: /展开条目/ }));
+    expect(field()).toHaveValue(source("**重点*"));
+    const finder = screen.getByLabelText("定位条目或要点");
+    fireEvent.change(finder, { target: { value: "第二段" } });
+    fireEvent.keyDown(finder, { key: "Enter" });
+    expect(field().value.slice(field().selectionStart, field().selectionEnd)).toBe("第二段");
   });
 
   it("finds text inside a collapsed entry and selects the match without changing its content", () => {
