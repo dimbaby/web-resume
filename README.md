@@ -1,7 +1,7 @@
 <h1 align="center">Web Resume · 简历工坊</h1>
 
 <p align="center">
-  <strong>一份完整简历，多个岗位版本。</strong><br>
+  <strong>一个本地素材库，多份岗位简历。</strong><br>
   按岗位挑选经历和要点，实时预览，导出 A4 PDF。简历保存在本机，无需账号或 API 密钥。
 </p>
 
@@ -14,6 +14,7 @@
 <p align="center">
   <a href="#快速开始">快速开始</a> ·
   <a href="docs/usage.md">图文指南</a> ·
+  <a href="docs/cli.md">本地 Agent CLI</a> ·
   <a href="docs/examples/product-design.pdf">查看样例 PDF</a> ·
   <a href="docs/demo/walkthrough.mp4?raw=true">下载 29 秒演示</a> ·
   <a href="#更新">更新</a>
@@ -34,10 +35,13 @@
 
 | 想做什么 | 在简历工坊里怎么做 |
 | --- | --- |
+| 从零开始 | 在 **素材库** 新增经历，或在 **我的简历 → 新建简历** 选择空白版本。无需维护外部文档。 |
 | 从长简历里挑内容 | 导入 Markdown 或 DOCX，按模块、经历、要点逐级勾选。未选内容仍在个人内容库。 |
 | 复用写过的好句子 | [从原件或其他版本取用](docs/usage.md#复用条目和要点)，整段复制或跨经历挑选几条，跳过已有内容。 |
 | 把重点放在第一页 | 拖动排序，对照实时预览调整模板、间距和字号，导出可搜索、可复制的 PDF。 |
 | 分别维护中英文版 | 导入[中文](docs/examples/resume-zh.md)和[英文](docs/examples/resume-en.md)简历，默认按语言筛选素材。[双语使用方法](docs/usage.md#英文简历) |
+| 交给本机 Agent | 通过 [CLI](docs/cli.md) 读写素材、复制岗位版、检查 PDF 页数。无需打开网页。 |
+| 交换内容 | 以 Markdown 或 JSON 导出素材库或单份简历。收到改稿后可只导入为新版本，不改变主库。 |
 
 ## 快速开始
 
