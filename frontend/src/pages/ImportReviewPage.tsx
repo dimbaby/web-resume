@@ -286,6 +286,7 @@ export function ImportReviewPage() {
           </div>
 
           <ImportSelection
+            versionOnly={document.source.captured === false}
             key={id}
             sections={document.sections}
             selectedSections={selectedSections}

@@ -1,5 +1,5 @@
 import type {
-  LibraryEntry,
+  Material, StoredMaterial, ExchangeFormat, ResumeSection, LibraryEntry,
   ResumeDocument,
   ResumeLanguage,
   ResumeSummary,
@@ -21,8 +21,9 @@ export class ApiError extends Error {
 async function responseError(response: Response, fallback = "请求失败") {
   let message = `${fallback}（${response.status}）`;
   try {
-    const body = (await response.json()) as { detail?: string };
-    if (body.detail) message = body.detail;
+    const body = (await response.json()) as { detail?: string | { msg: string }[] };
+    if (body.detail) message = typeof body.detail === "string" ? body.detail :
+      body.detail.map((problem) => problem.msg).join("；");
   } catch {
     // 保留通用错误信息。
   }
@@ -37,13 +38,53 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+function write<T>(url: string, payload: unknown, method = "POST") {
+  return request<T>(url, { method, headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload) });
+}
+
+export async function downloadExchange(url: string, filename: string) {
+  const response = await fetch(url);
+  if (!response.ok) throw await responseError(response, "导出失败");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await response.blob());
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
 export const api = {
-  list: () => request<ResumeSummary[]>("/api/resumes"),
-  get: (id: string) => request<RevisionedResumeDocument>(`/api/resumes/${id}`),
-  import: (file: File) => {
+  create: (title: string, language: ResumeLanguage, sections: ResumeSection[], reuse_profile: boolean) =>
+    write<ResumeDocument>("/api/resumes", { title, language, sections, reuse_profile }),
+  materials: (trash: boolean) => request<StoredMaterial[]>("/api/library?trash=" + trash),
+  saveMaterial: (value: Material, existing?: StoredMaterial) => existing
+    ? write<StoredMaterial>("/api/library/" + existing.id, { ...value, revision: existing.revision }, "PUT")
+    : write<StoredMaterial>("/api/library", value),
+  trashMaterial: (entry: StoredMaterial) =>
+    request<StoredMaterial>("/api/library/" + entry.id + (entry.deleted_at ? "/restore" : "") +
+      "?revision=" + entry.revision, { method: entry.deleted_at ? "POST" : "DELETE" }),
+  importLibrary: (file: File) => {
     const form = new FormData();
     form.append("file", file);
-    return request<RevisionedResumeDocument>("/api/import", { method: "POST", body: form });
+    return request<{added: number; skipped: number; language: ResumeLanguage; warnings: string[]}>(
+      "/api/library/import", { method: "POST", body: form });
+  },
+  reparse: () => request<{added: number; failed: number}>("/api/library/reparse", { method: "POST" }),
+  exportMaterials: (language: ResumeLanguage, format: ExchangeFormat) =>
+    downloadExchange("/api/library/export?language=" + language + "&format=" + format,
+      "library-" + language + "." + format),
+  exportDocument: (doc: ResumeDocument, format: ExchangeFormat, profile: boolean) =>
+    downloadExchange("/api/resumes/" + doc.id + "/exchange?format=" + format + "&include_profile=" + profile,
+      doc.title + "." + format),
+  list: () => request<ResumeSummary[]>("/api/resumes"),
+  get: (id: string) => request<RevisionedResumeDocument>(`/api/resumes/${id}`),
+  import: (file: File, versionOnly = false) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<RevisionedResumeDocument>(versionOnly ? "/api/import?capture=false" : "/api/import",
+      { method: "POST", body: form });
   },
   save: (document: RevisionedResumeDocument) =>
     request<RevisionedResumeDocument>(`/api/resumes/${document.id}`, {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft, AlignLeft, CheckCheck, CircleCheck, Eye, Maximize2, Pencil, SlidersHorizontal,
-  Check,
+  Check, FileDown,
   Copy,
   ChevronUp,
   Download,
@@ -13,7 +13,8 @@ import {
 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, api, type RevisionedResumeDocument } from "../api";
-import { appendLibraryBullet, appendLibraryBullets, appendLibraryItem } from "../contentLibrary";
+import { appendLibraryBullet, appendLibraryBullets, appendLibraryItem, cloneLibraryItem } from "../contentLibrary";
+import { ExportDialog, MaterialDialog } from "../components/WorkspaceDialogs";
 import {
   ContentLibraryDialog,
   type ContentSourceMode,
@@ -38,6 +39,7 @@ import type {
   BulletStyle,
   DensityPreset,
   LibraryEntry,
+  Material,
   ResumeBullet,
   ResumeAppearance,
   ResumeDensity,
@@ -201,6 +203,14 @@ export function EditorPage() {
   const [operationError, setOperationError] = useState("");
   const [exporting, setExporting] = useState(false);
   const [copyDialogOpen, setCopyDialogOpen] = useState(false);
+  const [material, setMaterial] = useState<Material | null>(null);
+  const [added, setAdded] = useState(false);
+  const [exchange, setExchange] = useState(false);
+  useEffect(() => {
+    if (!added) return;
+    const timer = window.setTimeout(() => setAdded(false), 2800);
+    return () => window.clearTimeout(timer);
+  }, [added]);
   const [libraryTarget, setLibraryTarget] = useState<ContentLibraryTarget | null>(null);
   const [libraryEntries, setLibraryEntries] = useState<LibraryEntry[]>([]);
   const [resumeVersions, setResumeVersions] = useState<RevisionedResumeDocument[]>([]);
@@ -725,6 +735,10 @@ export function EditorPage() {
         >
           <Copy size={16} /> 复制岗位版
         </button>
+        <button type="button" className="icon-button" aria-label="导出简历源文件"
+          title="导出 Markdown / JSON" onClick={() => setExchange(true)}>
+          <FileDown size={17} />
+        </button>
         <button
           type="button"
           className="primary-button"
@@ -736,6 +750,15 @@ export function EditorPage() {
         </button>
       </header>
 
+      {material && <MaterialDialog draft={material} fromEditor onClose={() => setMaterial(null)}
+        onSaved={() => { setMaterial(null); setAdded(true); }} />}
+      {added && !undo && <div className="undo-toast" role="status"><Check size={16} />已存入素材库</div>}
+      {exchange && <ExportDialog language={document.language} onClose={() => setExchange(false)}
+        onExport={async (format, include) => {
+          const saved = await flushSave();
+          if (!saved) throw new Error("请先保存简历。");
+          await api.exportDocument(saved, format, include);
+        }} />}
       {operationError && (
         <div className="floating-error" role="alert">
           {operationError}
@@ -931,6 +954,10 @@ export function EditorPage() {
                   jump={activeId === section.id ? jump : undefined}
                   onItemFocus={setActiveItemId}
                   onChange={updateSection}
+                  onSaveItem={(item) => setMaterial({
+                    language: document.language, section_kind: section.kind,
+                    section_title: section.title, item: cloneLibraryItem(item),
+                  })}
                   onDeleteSection={() => {
                     deleteSection(section.id);
                     selectSection(document.sections.find((entry) => entry.id !== section.id)?.id ?? null);

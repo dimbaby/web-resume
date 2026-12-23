@@ -79,7 +79,7 @@ export type ResumeDocument = {
   appearance: ResumeAppearance;
   sections: ResumeSection[];
   warnings: string[];
-  source: { filename: string; format: "md" | "docx" | "manual" };
+  source: { filename: string; format: "md" | "docx" | "manual" | "json"; captured?: boolean };
   created_at: string;
   updated_at: string;
   deleted_at?: string | null;
@@ -109,3 +109,7 @@ export type LibraryEntry = {
   created_at: string;
   updated_at: string;
 };
+
+export type Material = Pick<LibraryEntry, "language" | "section_kind" | "section_title" | "item">;
+export type StoredMaterial = LibraryEntry & { revision: number; deleted_at: string | null };
+export type ExchangeFormat = "md" | "json";

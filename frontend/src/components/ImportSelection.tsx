@@ -21,6 +21,10 @@ function sectionKeys(section: ResumeSection) {
   return [sectionKey(section.id), ...section.items.flatMap(itemKeys)];
 }
 
+export function excludeAll(sections: ResumeSection[]) {
+  return new Set(sections.flatMap(sectionKeys));
+}
+
 export function selectedImportSections(sections: ResumeSection[], excluded: ReadonlySet<string>) {
   return sections.flatMap((section) => {
     if (excluded.has(sectionKey(section.id))) return [];
@@ -60,11 +64,12 @@ function SelectionCheckbox({ label, keys, selected, excluded, onChange }: {
   );
 }
 
-export function ImportSelection({ sections, selectedSections, excluded, onChange }: {
+export function ImportSelection({ sections, selectedSections, excluded, onChange, versionOnly }: {
   sections: ResumeSection[];
   selectedSections: ResumeSection[];
   excluded: ReadonlySet<string>;
   onChange: (excluded: Set<string>) => void;
+  versionOnly?: boolean;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [query, setQuery] = useState("");
@@ -134,7 +139,8 @@ export function ImportSelection({ sections, selectedSections, excluded, onChange
           </div>
         )}
       </div>
-      <p>未勾选的经历和要点仍在个人内容库中，之后可以补回。</p>
+      <p>{versionOnly ? "本次仅创建简历，不写入素材库。未勾选的内容不会保留在此版本。"
+        : "未勾选的经历和要点仍在个人内容库中，之后可以补回。"}</p>
       {sections.length === 0 && <p>没有可选的正文内容。</p>}
       {allKeys.length > 0 && (
         <div className="import-finder">

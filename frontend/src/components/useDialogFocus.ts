@@ -13,6 +13,8 @@ export function useDialogFocus<T extends HTMLElement>(
   onClose: () => void,
 ): RefObject<T | null> {
   const dialogRef = useRef<T>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
 
   useEffect(() => {
     const dialog = dialogRef.current as T;
@@ -33,7 +35,7 @@ export function useDialogFocus<T extends HTMLElement>(
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        close.current();
         return;
       }
       if (event.key !== "Tab") return;
@@ -59,7 +61,7 @@ export function useDialogFocus<T extends HTMLElement>(
       dialog.removeEventListener("keydown", onKeyDown);
       previousFocus?.focus();
     };
-  }, [onClose]);
+  }, []);
 
   return dialogRef;
 }

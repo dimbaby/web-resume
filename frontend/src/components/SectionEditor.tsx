@@ -36,9 +36,10 @@ type Props = {
   onOpenItemLibrary: () => void;
   onOpenBulletLibrary: (itemId: string) => void;
   onOpenItemVersions: () => void;
+  onSaveItem?: (item: ResumeItem) => void;
 };
 
-function emptyItem(): ResumeItem {
+export function emptyItem(): ResumeItem {
   return {
     id: uid(),
     title: [],
@@ -52,6 +53,204 @@ function emptyItem(): ResumeItem {
 
 function emptyBullet(): ResumeBullet {
   return { id: uid(), content: [] };
+}
+
+export function ItemFields({ item, updateItem, addBullet, onDeleteBullet, onOpenBulletLibrary, children }: {
+  item: ResumeItem;
+  updateItem: (item: ResumeItem) => void;
+  addBullet: (item: ResumeItem) => void;
+  onDeleteBullet: Props["onDeleteBullet"];
+  onOpenBulletLibrary?: Props["onOpenBulletLibrary"];
+  children?: ReactNode;
+}) {
+  const titleStyle = item.title_style ?? { bold: true, italic: false };
+  const subtitleStyle = item.subtitle_style ?? { bold: false, italic: true };
+  const itemTitle = itemHeading(item);
+  const titleInputId = `item-title-${item.id}`;
+  const dateInputId = `item-date-${item.id}`;
+  const subtitleInputId = `item-subtitle-${item.id}`;
+
+  function renderBullet(item: ResumeItem, bullet: ResumeBullet, bulletHandle: ReactNode) {
+    return (
+      <div className="bullet-editor">
+        {bulletHandle}
+        <textarea
+          id={`bullet-${bullet.id}`}
+          value={inlineMarkdownSource(bullet.content)}
+          rows={2}
+          aria-label="描述要点"
+          placeholder="输入成果或职责，支持 **加粗** / *斜体*"
+          onChange={(event) =>
+            updateItem({
+              ...item,
+              bullets: item.bullets.map((value) =>
+                value.id === bullet.id
+                  ? {
+                      ...value,
+                      content: parseInlineMarkdown(event.target.value),
+                    }
+                  : value,
+              ),
+            })
+          }
+        />
+        <button
+          type="button"
+          className="icon-button danger subtle"
+          aria-label="删除要点"
+          onClick={() => onDeleteBullet(item.id, bullet.id)}
+        >
+          <Trash2 size={15} />
+        </button>
+      </div>
+    );
+  }
+
+  function renderInlineStyleControls(
+    label: string,
+    style: TextStyle,
+    onChange: (style: TextStyle) => void,
+  ) {
+    return (
+      <div className="inline-format-controls" role="group" aria-label={`${label}字体格式`}>
+        <button
+          type="button"
+          className="format-toggle-button"
+          aria-label={`${label}加粗`}
+          aria-pressed={style.bold}
+          title={`${style.bold ? "取消" : "启用"}${label}加粗`}
+          onClick={() => onChange({ ...style, bold: !style.bold })}
+        >
+          <strong aria-hidden="true">B</strong>
+        </button>
+        <button
+          type="button"
+          className="format-toggle-button"
+          aria-label={`${label}斜体`}
+          aria-pressed={style.italic}
+          title={`${style.italic ? "取消" : "启用"}${label}斜体`}
+          onClick={() => onChange({ ...style, italic: !style.italic })}
+        >
+          <em aria-hidden="true">I</em>
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="item-editor-body">
+      <div className="field-grid two-columns">
+        <div className="field-control item-title-control">
+          <div className="field-label-row">
+            <label className="field-label" htmlFor={titleInputId}>
+              名称
+            </label>
+            {renderInlineStyleControls("主标题", titleStyle, (style) =>
+              updateItem({
+                ...item,
+                title_style: style,
+                title: styleRichText(item.title, style),
+              }),
+            )}
+          </div>
+          <textarea
+            id={titleInputId}
+            value={inlineMarkdownSource(item.title, titleStyle)}
+            rows={1}
+            placeholder="如：车险纯保费建模项目"
+            onChange={(event) =>
+              updateItem({
+                ...item,
+                title_style: titleStyle,
+                title: parseInlineMarkdown(event.target.value, titleStyle),
+              })
+            }
+          />
+        </div>
+        <div className="field-control item-date-control">
+          <div className="field-label-row">
+            <label className="field-label" htmlFor={dateInputId}>
+              时间
+            </label>
+          </div>
+          <input
+            id={dateInputId}
+            value={item.date}
+            placeholder="2025.12-2026.01"
+            onChange={(event) => updateItem({ ...item, date: event.target.value })}
+          />
+        </div>
+      </div>
+      <div className="field-control item-subtitle-control">
+        <div className="field-label-row">
+          <label className="field-label" htmlFor={subtitleInputId}>
+            副标题（单位/角色等）
+          </label>
+          {renderInlineStyleControls("副标题", subtitleStyle, (style) =>
+            updateItem({
+              ...item,
+              subtitle_style: style,
+              subtitle: styleRichText(item.subtitle, style),
+            }),
+          )}
+        </div>
+        <textarea
+          id={subtitleInputId}
+          value={inlineMarkdownSource(item.subtitle, subtitleStyle)}
+          rows={1}
+          placeholder="如：广义线性模型课程报告"
+          onChange={(event) =>
+              updateItem({
+                ...item,
+                subtitle_style: subtitleStyle,
+                subtitle: parseInlineMarkdown(
+                  event.target.value,
+                  subtitleStyle,
+                ),
+            })
+          }
+        />
+      </div>
+      <section
+        className="bullet-editor-group"
+        aria-label={`${itemTitle}的内容要点`}
+      >
+        <div className="bullet-group-heading">
+          <div>
+            <List size={14} aria-hidden="true" />
+            <strong>内容要点</strong>
+          </div>
+          <span className="count-pill" title="支持 Markdown：**加粗** / *斜体*">{item.bullets.length}</span>
+          {onOpenBulletLibrary && <button type="button" className="text-button compact" onClick={() => onOpenBulletLibrary(item.id)}>
+            <BookOpen size={15} /> 选择已有要点
+          </button>}
+        </div>
+        {item.bullets.length === 0 && (
+          <p className="bullet-empty-state">
+            {onOpenBulletLibrary ? "当前没有要点，可以新建或从个人库挑选。" : "还没有要点，点击下方按钮新增。"}
+          </p>
+        )}
+        <SortableList
+          items={item.bullets}
+          className="bullet-list-editor"
+          onChange={(bullets) => updateItem({ ...item, bullets })}
+          renderItem={(bullet, bulletHandle) =>
+            renderBullet(item, bullet, bulletHandle)
+          }
+        />
+        <div className="library-context-actions bullet-library-actions">
+          <button
+            type="button"
+            className="text-button compact hierarchy-action primary"
+            onClick={() => addBullet(item)}
+          >
+            <Plus size={14} /> 新增一条要点
+          </button>
+          {children}
+        </div>
+      </section>
+    </div>
+  );
 }
 
 export function SectionEditor({
@@ -68,6 +267,7 @@ export function SectionEditor({
   onOpenItemLibrary,
   onOpenBulletLibrary,
   onOpenItemVersions,
+  onSaveItem,
 }: Props) {
   const [localExpanded, setLocalExpanded] = useState(false);
   const expanded = controlledExpanded ?? localExpanded;
@@ -153,81 +353,9 @@ export function SectionEditor({
     });
   }
 
-  function renderBullet(item: ResumeItem, bullet: ResumeBullet, bulletHandle: ReactNode) {
-    return (
-      <div className="bullet-editor">
-        {bulletHandle}
-        <textarea
-          id={`bullet-${bullet.id}`}
-          value={inlineMarkdownSource(bullet.content)}
-          rows={2}
-          aria-label="描述要点"
-          placeholder="输入成果或职责，支持 **加粗** / *斜体*"
-          onChange={(event) =>
-            updateItem({
-              ...item,
-              bullets: item.bullets.map((value) =>
-                value.id === bullet.id
-                  ? {
-                      ...value,
-                      content: parseInlineMarkdown(event.target.value),
-                    }
-                  : value,
-              ),
-            })
-          }
-        />
-        <button
-          type="button"
-          className="icon-button danger subtle"
-          aria-label="删除要点"
-          onClick={() => onDeleteBullet(item.id, bullet.id)}
-        >
-          <Trash2 size={15} />
-        </button>
-      </div>
-    );
-  }
-
-  function renderInlineStyleControls(
-    label: string,
-    style: TextStyle,
-    onChange: (style: TextStyle) => void,
-  ) {
-    return (
-      <div className="inline-format-controls" role="group" aria-label={`${label}字体格式`}>
-        <button
-          type="button"
-          className="format-toggle-button"
-          aria-label={`${label}加粗`}
-          aria-pressed={style.bold}
-          title={`${style.bold ? "取消" : "启用"}${label}加粗`}
-          onClick={() => onChange({ ...style, bold: !style.bold })}
-        >
-          <strong aria-hidden="true">B</strong>
-        </button>
-        <button
-          type="button"
-          className="format-toggle-button"
-          aria-label={`${label}斜体`}
-          aria-pressed={style.italic}
-          title={`${style.italic ? "取消" : "启用"}${label}斜体`}
-          onClick={() => onChange({ ...style, italic: !style.italic })}
-        >
-          <em aria-hidden="true">I</em>
-        </button>
-      </div>
-    );
-  }
-
   function renderItem(item: ResumeItem, itemHandle: ReactNode) {
-    const titleStyle = item.title_style ?? { bold: true, italic: false };
-    const subtitleStyle = item.subtitle_style ?? { bold: false, italic: true };
     const itemTitle = itemHeading(item);
     const collapsed = collapsedItemIds.has(item.id);
-    const titleInputId = `item-title-${item.id}`;
-    const dateInputId = `item-date-${item.id}`;
-    const subtitleInputId = `item-subtitle-${item.id}`;
     return (
       <div className={collapsed ? "item-editor collapsed" : "item-editor"}
         onFocusCapture={() => onItemFocus?.(item.id)}>
@@ -259,129 +387,26 @@ export function SectionEditor({
           </button>
         </div>
         {!collapsed && (
-          <div className="item-editor-body">
-            <div className="field-grid two-columns">
-              <div className="field-control item-title-control">
-                <div className="field-label-row">
-                  <label className="field-label" htmlFor={titleInputId}>
-                    名称
-                  </label>
-                  {renderInlineStyleControls("主标题", titleStyle, (style) =>
-                    updateItem({
-                      ...item,
-                      title_style: style,
-                      title: styleRichText(item.title, style),
-                    }),
-                  )}
-                </div>
-                <textarea
-                  id={titleInputId}
-                  value={inlineMarkdownSource(item.title, titleStyle)}
-                  rows={1}
-                  placeholder="如：车险纯保费建模项目"
-                  onChange={(event) =>
-                    updateItem({
-                      ...item,
-                      title_style: titleStyle,
-                      title: parseInlineMarkdown(event.target.value, titleStyle),
-                    })
-                  }
-                />
-              </div>
-              <div className="field-control item-date-control">
-                <div className="field-label-row">
-                  <label className="field-label" htmlFor={dateInputId}>
-                    时间
-                  </label>
-                </div>
-                <input
-                  id={dateInputId}
-                  value={item.date}
-                  placeholder="2025.12-2026.01"
-                  onChange={(event) => updateItem({ ...item, date: event.target.value })}
-                />
-              </div>
-            </div>
-            <div className="field-control item-subtitle-control">
-              <div className="field-label-row">
-                <label className="field-label" htmlFor={subtitleInputId}>
-                  副标题（单位/角色等）
-                </label>
-                {renderInlineStyleControls("副标题", subtitleStyle, (style) =>
-                  updateItem({
-                    ...item,
-                    subtitle_style: style,
-                    subtitle: styleRichText(item.subtitle, style),
-                  }),
-                )}
-              </div>
-              <textarea
-                id={subtitleInputId}
-                value={inlineMarkdownSource(item.subtitle, subtitleStyle)}
-                rows={1}
-                placeholder="如：广义线性模型课程报告"
-                onChange={(event) =>
-                    updateItem({
-                      ...item,
-                      subtitle_style: subtitleStyle,
-                      subtitle: parseInlineMarkdown(
-                        event.target.value,
-                        subtitleStyle,
-                      ),
-                  })
-                }
-              />
-            </div>
-            <section
-              className="bullet-editor-group"
-              aria-label={`${itemTitle}的内容要点`}
+          <ItemFields item={item} updateItem={updateItem} addBullet={addBullet}
+            onDeleteBullet={onDeleteBullet} onOpenBulletLibrary={onOpenBulletLibrary}>
+            {onSaveItem && (
+              <button type="button" className="text-button compact" title="将这段经历或其中的要点保存为独立素材" onClick={() => onSaveItem(item)}>
+                <BookOpen size={14} /> 存入素材库
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-button inline-collapse-button"
+              aria-label={`从底部收起条目：${itemTitle}`}
+              title="收起条目"
+              onClick={(event) => {
+                const header = event.currentTarget.closest(".item-editor")!.querySelector<HTMLButtonElement>(".item-editor-identity")!;
+                toggleInPlace(header, () => toggleItemCollapsed(item.id), { fromBottom: event.currentTarget });
+              }}
             >
-              <div className="bullet-group-heading">
-                <div>
-                  <List size={14} aria-hidden="true" />
-                  <strong>内容要点</strong>
-                </div>
-                <span className="count-pill" title="支持 Markdown：**加粗** / *斜体*">{item.bullets.length}</span>
-                <button type="button" className="text-button compact" onClick={() => onOpenBulletLibrary(item.id)}>
-                  <BookOpen size={15} /> 选择已有要点
-                </button>
-              </div>
-              {item.bullets.length === 0 && (
-                <p className="bullet-empty-state">
-                  当前没有要点，可以新建或从个人库挑选。
-                </p>
-              )}
-              <SortableList
-                items={item.bullets}
-                className="bullet-list-editor"
-                onChange={(bullets) => updateItem({ ...item, bullets })}
-                renderItem={(bullet, bulletHandle) =>
-                  renderBullet(item, bullet, bulletHandle)
-                }
-              />
-              <div className="library-context-actions bullet-library-actions">
-                <button
-                  type="button"
-                  className="text-button compact hierarchy-action primary"
-                  onClick={() => addBullet(item)}
-                >
-                  <Plus size={14} /> 新增一条要点
-                </button>
-                <button
-                  type="button"
-                  className="icon-button inline-collapse-button"
-                  aria-label={`从底部收起条目：${itemTitle}`}
-                  title="收起条目"
-                  onClick={(event) => {
-                    const header = event.currentTarget.closest(".item-editor")!.querySelector<HTMLButtonElement>(".item-editor-identity")!;
-                    toggleInPlace(header, () => toggleItemCollapsed(item.id), { fromBottom: event.currentTarget });
-                  }}
-                >
-                  <ChevronUp size={15} />
-                </button>
-              </div>
-            </section>
-          </div>
+              <ChevronUp size={15} />
+            </button>
+          </ItemFields>
         )}
       </div>
     );

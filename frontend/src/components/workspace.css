@@ -1,0 +1,42 @@
+.workspace-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: min(90dvh, 900px);
+  min-width: 0;
+  width: min(100%, 460px);
+  background: white;
+  border-radius: 18px;
+  box-shadow: 0 24px 100px #121d2c30;
+}
+.workspace-dialog.wide { width: min(100%, 690px); }
+.workspace-dialog > :is(header,footer), .workspace-actions, .workspace-check, .creation-modes,
+.creation-modes button { display: flex; gap: 10px; align-items: center; }
+.workspace-dialog > :is(header,footer) { padding: 16px 24px; }
+.workspace-dialog > header { justify-content: space-between; border-bottom: 1px solid var(--line); }
+.workspace-dialog h2 { font-size: 20px; color: var(--ink); margin: 0; }
+.workspace-dialog > footer { justify-content: flex-end; border-top: 1px solid var(--line); }
+.workspace-dialog > footer span { margin-right: auto; font-size: 13px; color: var(--muted); }
+.workspace-dialog > .error-banner { margin: 0 18px 12px; }
+.workspace-dialog .workspace-body { flex: 0 1 auto; padding: 20px 24px; }
+.workspace-body > p { color: var(--muted); font-size: 13px; margin: 12px 0 0; line-height: 1.65; }
+.workspace-body > p:first-child { margin: 0 0 16px; }
+.workspace-dialog .workspace-fields { grid-template-columns: 1fr 140px; }
+.workspace-dialog .material-fields { grid-template-columns: 1fr 1.25fr 1.7fr; margin-bottom: 16px; }
+.workspace-dialog .item-editor-body { border: 1px solid var(--line); border-radius: 12px; }
+.workspace-check { font-size: 13px; color: var(--muted); margin-top: 14px; cursor: pointer; }
+.creation-modes { margin: 20px 0 0; }
+.creation-modes button { flex: 1; border-radius: 10px; border: 1px solid var(--stroke); padding: 12px; justify-content: center; }
+.creation-modes button[aria-pressed=true] { background: var(--tint); color: var(--primary); border-color: var(--primary); font-weight: 600; }
+.workspace-dialog .import-selection { margin-top: 18px; border: none; box-shadow: none; padding: 0; }
+.workspace-dialog .import-selection h2 { font-size: 16px; }
+.workspace-actions { margin-left: auto; flex-wrap: wrap; }
+.workspace-actions button { margin-left: 0; }
+.archive-heading { flex-wrap: wrap; }
+.version-only { margin: 12px 0 0 auto; width: fit-content; }
+@media (max-width: 600px) {
+  .workspace-dialog .workspace-body, .workspace-dialog > :is(header,footer) { padding: 14px; }
+  .workspace-dialog .material-fields { grid-template-columns: 1fr 1fr; }
+  .workspace-dialog .material-fields label:last-child { grid-column: 1/-1; }
+  .workspace-dialog > footer { flex-wrap: wrap; }
+  .workspace-dialog .workspace-fields { grid-template-columns: 1fr 105px; }
+}
