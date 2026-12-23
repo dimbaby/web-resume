@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArchiveRestore, Files, HardDrive, History, LayoutGrid, List, Search, SquarePen,
-  DatabaseBackup,
+  DatabaseBackup, Plus, Library,
   FileText,
   FolderOpen,
   Pencil,
@@ -19,12 +19,18 @@ import { NameDialog } from "../components/NameDialog";
 import { resumeLanguageLabel } from "../resumeLanguage";
 import type { ResumeSummary } from "../types";
 import { formatTime } from "../utils";
+import { CreateDialog } from "../components/WorkspaceDialogs";
+import { MaterialsPanel } from "./MaterialsPanel";
 
 export function HomePage() {
   const [resumes, setResumes] = useState<ResumeSummary[]>([]);
   const [trash, setTrash] = useState<ResumeSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [importing, setImporting] = useState(false);
+  const [materials, setMaterials] = useState(false);
+  const [creating, setCreating] = useState<"zh" | "en" | null>(null);
+  const [versionOnly, setVersionOnly] = useState(false);
+  const [restoreEpoch, setRestoreEpoch] = useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [renameTarget, setRenameTarget] = useState<ResumeSummary | null>(null);
@@ -51,6 +57,9 @@ export function HomePage() {
 
   useEffect(() => {
     void refreshLibrary(true);
+    const onFocus = () => { void refreshLibrary(); };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, []);
 
   async function importFile(file?: File) {
@@ -58,7 +67,7 @@ export function HomePage() {
     setImporting(true);
     setError("");
     try {
-      const document = await api.import(file);
+      const document = await api.import(file, versionOnly);
       navigate(`/import/${document.id}`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "导入失败");
@@ -139,6 +148,7 @@ export function HomePage() {
   async function restoreBackup(file: File) {
     try {
       await api.restoreBackup(file);
+      setRestoreEpoch((epoch) => epoch + 1);
       await refreshLibrary(true);
       setNotice("备份已恢复，恢复前的数据也已自动创建安全备份。");
     } catch (reason) {
@@ -167,6 +177,7 @@ export function HomePage() {
   }
 
   function openLibrary(showTrash: boolean) {
+    setMaterials(false);
     setDeleted(showTrash);
     setNotice("");
     resetFilters();
@@ -178,10 +189,13 @@ export function HomePage() {
         <Brand />
         <nav aria-label="工作空间">
           <span>工作空间</span>
-          <button aria-current={!deleted ? "page" : undefined} onClick={() => openLibrary(false)}>
+          <button aria-current={!deleted && !materials ? "page" : undefined} onClick={() => openLibrary(false)}>
             <Files size={18} /> 我的简历 <small>{resumes.length}</small>
           </button>
-          <button aria-current={deleted ? "page" : undefined} onClick={() => openLibrary(true)}>
+          <button aria-current={materials ? "page" : undefined} onClick={() => {
+            setMaterials(true); setNotice(""); setError("");
+          }}><Library size={18} /> 素材库</button>
+          <button aria-current={deleted && !materials ? "page" : undefined} onClick={() => openLibrary(true)}>
             <Trash2 size={18} /> 回收站 {trash.length > 0 && <small>{trash.length}</small>}
           </button>
         </nav>
@@ -196,21 +210,32 @@ export function HomePage() {
         </nav>
         <span className="storage"><HardDrive size={16} /> 本地存储</span>
       </aside>
+      <input ref={restoreRef} hidden type="file" accept=".zip,application/zip"
+        onChange={(event) => setRestoreFile(event.target.files?.[0] ?? null)} />
+      {creating && <CreateDialog initial={creating} fromLibrary={materials || resumes.length > 0}
+        onClose={() => setCreating(null)} />}
+      {materials ? <MaterialsPanel key={restoreEpoch} onCreate={setCreating} message={error || notice} /> :
       <section className="archive">
         <header className="archive-heading">
           <h1>{deleted ? "回收站" : "我的简历"}</h1>
           <span className="count-pill">{library.length}</span>
           {!deleted && (
-            <button className="primary-button" disabled={importing} onClick={() => inputRef.current?.click()}
-              title="导入 Markdown 或 DOCX">
-              <Upload size={17} /> {importing ? "正在解析…" : "导入简历"}
-            </button>
+            <div className="workspace-actions">
+              <button className="secondary-button" disabled={importing} onClick={() => inputRef.current?.click()}
+                title="导入 Markdown、DOCX 或 JSON">
+                <Upload size={17} /> {importing ? "正在解析…" : "导入简历"}
+              </button>
+              <button className="primary-button" onClick={() => setCreating(language === "en" ? "en" : "zh")}>
+                <Plus size={17} />新建简历</button>
+            </div>
           )}
         </header>
-        <input ref={inputRef} hidden type="file" accept=".md,.markdown,.docx"
+        {!deleted && <label className="workspace-check version-only">
+          <input type="checkbox" checked={versionOnly} onChange={(e) => setVersionOnly(e.target.checked)} />
+          仅导入为简历，不加入素材库
+        </label>}
+        <input ref={inputRef} hidden type="file" accept=".md,.markdown,.docx,.json"
           onChange={(event) => importFile(event.target.files?.[0])} />
-        <input ref={restoreRef} hidden type="file" accept=".zip,application/zip"
-          onChange={(event) => setRestoreFile(event.target.files?.[0] ?? null)} />
 
         {error && <div className="error-banner" role="alert">{error}</div>}
         {notice && <div className="notice-banner" role="status">{notice}</div>}
@@ -261,7 +286,7 @@ export function HomePage() {
             {deleted ? <Trash2 size={32} /> : <FolderOpen size={36} />}
             <strong>{deleted ? "回收站为空" : "导入第一份简历"}</strong>
             {!deleted && <>
-              <span>支持 Markdown 和 DOCX。导入后可选择要保留的模块、经历和要点。</span>
+              <span>支持 Markdown、DOCX 和 JSON。也可以直接新建空白简历或从素材库挑选。</span>
               <button className="primary-button" disabled={importing} onClick={() => inputRef.current?.click()}>选择文件</button>
             </>}
           </div>
@@ -312,7 +337,7 @@ export function HomePage() {
             ))}
           </div>
         )}
-      </section>
+      </section>}
       {renameTarget && (
         <NameDialog
           title="重命名简历版本"

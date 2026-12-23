@@ -10,7 +10,7 @@ export function clearFoldSpace(host: HTMLElement) {
 }
 
 function restoreScroll(host: HTMLElement, top: number) {
-  const page = host.matches(".import-review-page");
+  const page = host.matches(".import-review-page, .material-archive");
   const scroller = page ? document.scrollingElement : host;
   if (!scroller) return;
   clearFoldSpace(host);
@@ -92,9 +92,9 @@ export function toggleInPlace(
   change: () => void,
   options: { fromBottom?: HTMLElement; group?: boolean } = {},
 ) {
-  const host = anchor.closest<HTMLElement>(".editor-scroll, .content-library-list, .import-review-page");
+  const host = anchor.closest<HTMLElement>(".editor-scroll, .content-library-list, .import-review-page, .material-archive");
   if (!host) return change();
-  const page = host.matches(".import-review-page");
+  const page = host.matches(".import-review-page, .material-archive");
   const scroller = page ? document.scrollingElement : host;
   if (!scroller) return change();
   const inset = parseFloat(host.style.getPropertyValue("--fold-inset")) || 0;
