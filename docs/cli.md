@@ -2,6 +2,8 @@
 
 [返回首页](../README.md) · [使用指南](usage.md)
 
+**macOS 桌面版**：首次打开 App 选好资料库后，在「Web Resume → 复制内置 CLI 路径」获取可执行文件路径，替换下文的 `webresume` 即可。支持 `resume`、`library`、`--backup` 和 `--data-dir`。[桌面版命令示例](macos.md#本机-agent-和-cli)。
+
 安装项目依赖后，可在项目根目录使用 `node bin/webresume.mjs` 代替下文中的 `webresume`，或先[配置全局命令](../README.md#日常启动)。不需要先打开网页或占用 8000 端口。CLI 访问同一份本地数据；如果指定了 `RESUME_DATA_DIR`，请确保两边使用同一个绝对路径。
 
 ## 先读取，再新建或复制

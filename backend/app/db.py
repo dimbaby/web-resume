@@ -793,6 +793,13 @@ def validate_backup(path: Path) -> None:
 
 def backup_database(destination: Path | None = None) -> Path:
     init_db()
+    return snapshot_existing_database(destination)
+
+
+def snapshot_existing_database(destination: Path | None = None) -> Path:
+    """Copy an existing database without initializing or upgrading its schema."""
+    if not DB_PATH.is_file():
+        raise FileNotFoundError("没有找到原有简历数据库。")
     timestamp = utcnow().strftime("%Y%m%dT%H%M%SZ")
     backup_dir = DB_PATH.parent / "backups"
     target = Path(destination) if destination else (

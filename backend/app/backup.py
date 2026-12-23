@@ -107,6 +107,7 @@ def create_full_backup(
     asset_dir: Path,
     upload_dir: Path,
     destination: Path | None = None,
+    before_migration: bool = False,
 ) -> Path:
     backup_dir.mkdir(parents=True, exist_ok=True)
     timestamp = db.utcnow().strftime("%Y%m%dT%H%M%SZ")
@@ -119,7 +120,10 @@ def create_full_backup(
 
     # The final archive path first holds the SQLite online snapshot. Once its
     # bytes are in memory, ZipFile replaces that same path with the archive.
-    db.backup_database(archive_path)
+    if before_migration:
+        db.snapshot_existing_database(archive_path)
+    else:
+        db.backup_database(archive_path)
     database_bytes = archive_path.read_bytes()
     if len(database_bytes) > MAX_MEMBER_SIZE:
         raise BackupArchiveError("数据库快照超过备份大小限制。")

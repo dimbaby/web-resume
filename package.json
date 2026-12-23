@@ -3,6 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "scripts": {
+    "package:mac": ".mac-build/venv/bin/python macos/build.py",
     "dev": "node ./bin/webresume.mjs --dev --no-open",
     "dev:open": "node ./bin/webresume.mjs --dev",
     "build": "npm --prefix frontend run build",

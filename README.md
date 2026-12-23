@@ -45,7 +45,9 @@
 
 ## 快速开始
 
-准备 Git、Python（建议 3.11）、Node.js（建议 22，含 npm）和 Google Chrome（用于导出 PDF）。在希望存放项目的目录打开终端，按系统选择一组命令。安装后，程序位于该目录下的 `web-resume` 文件夹。
+**Apple Silicon Mac**：已有 DMG 时，把 **Web Resume** 拖入「应用程序」，双击启动。无需终端、Python、Node 或单独安装 Chrome。命令行老用户首次启动请选择 **使用已有资料库**，保留原项目的 `data/`。详见 [macOS 桌面版](docs/macos.md)。
+
+**从源码运行**：准备 Git、Python（建议 3.11）、Node.js（建议 22，含 npm）和 Google Chrome（用于导出 PDF）。在希望存放项目的目录打开终端，按系统选择一组命令。安装后，程序位于该目录下的 `web-resume` 文件夹。
 
 ### macOS / Linux
 
@@ -110,6 +112,8 @@ webresume --help
 
 ## 更新
 
+**macOS 桌面版**：备份后退出 App，再从新版 DMG 替换「应用程序」里的 Web Resume。资料库在 App 外，沿用原路径。`webresume --update` 只更新源码版。
+
 通过 Git 克隆安装的用户无需重装。等编辑页显示「已保存」，在项目目录运行：
 
 ```bash
@@ -123,11 +127,11 @@ npm run start:open
 
 ## 数据与备份
 
-默认数据目录是项目下的 `data/`，已由 Git 忽略。**GitHub 上的代码不包含你的简历**。换电脑或迁移项目前，在首页点击 **备份数据**，把 ZIP 文件另存到项目目录之外。新环境中用 **恢复备份** 导入；恢复会替换当前版本库，不会合并两份数据。详见[备份与恢复](docs/usage.md#备份与恢复)。
+源码版默认使用项目下的 `data/`。桌面版可沿用该目录，新建库默认在 `~/Library/Application Support/Web Resume/data/`。**GitHub 上的代码不包含你的简历**。换电脑或迁移项目前，在首页点击 **备份数据**，把 ZIP 文件另存到项目目录之外。新环境中用 **恢复备份** 导入；恢复会替换当前版本库，不会合并两份数据。详见[备份与恢复](docs/usage.md#备份与恢复)。
 
 ## 开发与测试
 
-前端使用 React、TypeScript、Vite 和 dnd-kit，后端使用 FastAPI 和 SQLite。预览由 Paged.js 分页，PDF 由 Playwright 调用本机 Chrome 生成。
+前端使用 React、TypeScript、Vite 和 dnd-kit，后端使用 FastAPI 和 SQLite。预览由 Paged.js 分页，PDF 由 Playwright 调用源码版的本机 Chrome 或桌面版的内置 Chromium 生成。
 
 | 在项目目录运行 | 用途 |
 | --- | --- |

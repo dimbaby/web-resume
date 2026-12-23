@@ -472,7 +472,9 @@ async def create_pdf(resume_id: str) -> FileResponse:
     if document is None:
         raise HTTPException(status_code=404, detail="简历不存在。")
     try:
-        path, content_disposition = await export_pdf(resume_id, document.title)
+        path, content_disposition = await export_pdf(
+            resume_id, document.title, **getattr(app.state, "print_options", {})
+        )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"PDF 导出失败：{exc}") from exc
     return FileResponse(

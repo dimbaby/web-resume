@@ -9,7 +9,9 @@ from playwright.async_api import async_playwright
 from .settings import APP_ORIGIN, CHROME_PATH, EXPORT_DIR, ensure_directories
 
 
-async def export_pdf(resume_id: str, title: str, *, origin: str = APP_ORIGIN) -> tuple[Path, str]:
+async def export_pdf(
+    resume_id: str, title: str, *, origin: str = APP_ORIGIN, desktop_session: str = ""
+) -> tuple[Path, str]:
     ensure_directories()
     output_path = EXPORT_DIR / f"{resume_id}-{uuid4().hex}.pdf"
     if not CHROME_PATH:
@@ -28,6 +30,11 @@ async def export_pdf(resume_id: str, title: str, *, origin: str = APP_ORIGIN) ->
         )
         page = await browser.new_page(viewport={"width": 1280, "height": 900})
         try:
+            if desktop_session:
+                await page.context.add_cookies([{
+                    "name": "webresume", "value": desktop_session, "url": origin + "/",
+                    "httpOnly": True, "sameSite": "Strict",
+                }])
             await page.goto(
                 f"{origin}/print/{resume_id}?export=1",
                 wait_until="networkidle",
