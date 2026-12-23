@@ -34,6 +34,8 @@ function usage() {
   webresume --test       运行后端和前端测试
   webresume --status     查看当前服务状态
   webresume --stop       停止当前本地服务
+  webresume library --help  搜索、维护、导入导出本地素材
+  webresume resume --help   创建、编辑、复制、导出简历，支持 --json
   webresume --help       查看帮助
 
 常用：
@@ -405,6 +407,17 @@ async function main() {
   const shouldOpen = args.includes("--open");
 
   switch (command) {
+    case "library":
+    case "resume": {
+      const child = spawnInherit(venvPythonPath(), ["-m", "backend.app.cli", ...args], {
+        env: { ...process.env, PYTHONUTF8: "1", WEBRESUME_CWD: process.cwd() },
+      });
+      await new Promise((done, reject) => {
+        child.once("error", reject);
+        child.once("exit", (code) => { process.exitCode = code ?? 1; done(); });
+      });
+      break;
+    }
     case "--start":
     case "start":
       await startProduction({ build: true, open: true });
