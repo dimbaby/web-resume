@@ -16,6 +16,7 @@ from .content_repair import repair_legacy_split_document
 from .language import ResumeLanguage, detect_resume_language
 from .schemas import (
     LibraryEntry,
+    Material,
     ResumeDocument,
     ResumeItem,
     ResumeSummary,
@@ -56,6 +57,7 @@ def connect() -> sqlite3.Connection:
 
 def init_db() -> None:
     with connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS resumes (
@@ -103,6 +105,9 @@ def init_db() -> None:
                 search_text TEXT NOT NULL,
                 source_resume_id TEXT NOT NULL,
                 source_resume_title TEXT NOT NULL,
+                revision INTEGER NOT NULL DEFAULT 0,
+                deleted_at TEXT,
+                managed INTEGER NOT NULL DEFAULT 0,
                 source_filename TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
@@ -115,6 +120,13 @@ def init_db() -> None:
                 "PRAGMA table_info(library_entries)"
             ).fetchall()
         }
+        for name, definition in (
+            ("revision", "INTEGER NOT NULL DEFAULT 0"),
+            ("deleted_at", "TEXT"),
+            ("managed", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if name not in library_columns:
+                connection.execute(f"ALTER TABLE library_entries ADD COLUMN {name} {definition}")
         if "updated_at" not in library_columns:
             connection.execute(
                 "ALTER TABLE library_entries ADD COLUMN updated_at TEXT"
@@ -251,14 +263,15 @@ def _migrate_library_languages(connection: sqlite3.Connection) -> None:
 
 
 def _library_search_text(
-    document: ResumeDocument,
+    source_title: str,
+    filename: str,
     section_title: str,
     item: ResumeItem,
 ) -> str:
     parts = [
         section_title,
-        document.title,
-        document.source.filename,
+        source_title,
+        filename,
         _plain_text(item.title),
         _plain_text(item.subtitle),
         item.date,
@@ -293,7 +306,7 @@ def _sync_document_to_library(
                     section.kind,
                     section.title,
                     json.dumps(item.model_dump(mode="json"), ensure_ascii=False),
-                    _library_search_text(document, section.title, item),
+                    _library_search_text(document.title, document.source.filename, section.title, item),
                     document.id,
                     document.title,
                     document.source.filename,
@@ -318,30 +331,12 @@ def _sync_all_resumes_to_library(connection: sqlite3.Connection) -> int:
 
 
 def refresh_library_entries(documents: list[ResumeDocument]) -> int:
-    """Atomically reconcile library snapshots for saved original imports."""
+    """Explicitly supplement the library; never replace an existing snapshot."""
 
     inserted = 0
     with connect() as connection:
         connection.execute("BEGIN IMMEDIATE")
         for document in documents:
-            expected_hashes = {
-                _library_content_hash(section.kind, item, document.language)
-                for section in document.sections
-                for item in section.items
-                if _item_has_content(item)
-            }
-            if expected_hashes:
-                placeholders = ", ".join("?" for _ in expected_hashes)
-                connection.execute(
-                    "DELETE FROM library_entries WHERE source_resume_id = ? "
-                    f"AND content_hash NOT IN ({placeholders})",
-                    [document.id, *sorted(expected_hashes)],
-                )
-            else:
-                connection.execute(
-                    "DELETE FROM library_entries WHERE source_resume_id = ?",
-                    (document.id,),
-                )
             inserted += _sync_document_to_library(connection, document)
     return inserted
 
@@ -349,6 +344,8 @@ def refresh_library_entries(documents: list[ResumeDocument]) -> int:
 def _library_entry_from_row(row: sqlite3.Row) -> LibraryEntry:
     return LibraryEntry(
         id=row["id"],
+        revision=row["revision"],
+        deleted_at=row["deleted_at"],
         language=row["language"],
         section_kind=row["section_kind"],
         section_title=row["section_title"],
@@ -370,8 +367,9 @@ def list_library_entries(
     section_kind: SectionKind | None = None,
     language: ResumeLanguage | None = None,
     query: str = "",
+    deleted_only: bool = False,
 ) -> list[LibraryEntry]:
-    conditions: list[str] = []
+    conditions = ["deleted_at IS NOT NULL" if deleted_only else "deleted_at IS NULL"]
     parameters: list[str] = []
     if section_kind is not None:
         conditions.append("section_kind = ?")
@@ -388,11 +386,92 @@ def list_library_entries(
         rows = connection.execute(
             "SELECT id, language, section_kind, section_title, item_payload, "
             "source_resume_id, source_resume_title, source_filename, created_at, "
-            "updated_at "
+            "updated_at, revision, deleted_at "
             f"FROM library_entries{where} ORDER BY created_at DESC, id DESC",
             parameters,
         ).fetchall()
     return [_library_entry_from_row(row) for row in rows]
+
+
+class LibraryError(ValueError):
+    def __init__(self, message: str, status: int = 422):
+        super().__init__(message)
+        self.status = status
+
+
+def get_material(entry_id: str) -> LibraryEntry | None:
+    with connect() as connection:
+        row = connection.execute(
+            "SELECT * FROM library_entries WHERE id = ? AND deleted_at IS NULL", (entry_id,)
+        ).fetchone()
+        return _library_entry_from_row(row) if row else None
+
+
+def _library_row(connection: sqlite3.Connection, entry_id: str, revision: int, *, deleted=False):
+    row = connection.execute("SELECT * FROM library_entries WHERE id = ?", (entry_id,)).fetchone()
+    if not row or bool(row["deleted_at"]) != deleted:
+        raise LibraryError("未找到这条素材，请刷新列表。", 404)
+    if revision != row["revision"]:
+        raise LibraryError("素材已被修改，请重新读取后再试。", 409)
+    return row
+
+
+def save_material(data: Material, entry_id: str | None = None, revision: int = 0) -> LibraryEntry:
+    title = data.section_title.strip()
+    if not title or not _item_has_content(data.item):
+        raise LibraryError("请填写模块名称及至少一项素材内容。")
+    now = utcnow().isoformat()
+    content_hash = _library_content_hash(data.section_kind, data.item, data.language)
+    with connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        old = _library_row(connection, entry_id, revision) if entry_id else None
+        if connection.execute(
+            "SELECT 1 FROM library_entries WHERE content_hash = ? AND id != ?",
+            (content_hash, entry_id or ""),
+        ).fetchone():
+            raise LibraryError("素材库已有相同内容，无需重复保存。", 409)
+        source_title = old["source_resume_title"] if old else "自主录入"
+        filename = old["source_filename"] if old else ""
+        values = (
+            content_hash, data.language, data.section_kind, title, data.item.model_dump_json(),
+            _library_search_text(source_title, filename, title, data.item), now,
+        )
+        if old:
+            connection.execute(
+                "UPDATE library_entries SET content_hash=?, language=?, section_kind=?, "
+                "section_title=?, item_payload=?, search_text=?, updated_at=?, "
+                "revision=revision+1, managed=1 WHERE id=?", (*values, entry_id),
+            )
+        else:
+            entry_id = uuid4().hex
+            connection.execute(
+                "INSERT INTO library_entries (content_hash, language, section_kind, section_title, "
+                "item_payload, search_text, updated_at, id, source_resume_id, source_resume_title, "
+                "source_filename, created_at, managed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, '', ?, 1)",
+                (*values, entry_id, source_title, now),
+            )
+        return _library_entry_from_row(_library_row(connection, entry_id, revision + int(bool(old))))
+
+
+def trash_material(entry_id: str, revision: int, *, restore=False) -> LibraryEntry:
+    with connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = _library_row(connection, entry_id, revision, deleted=restore)
+        now = utcnow().isoformat()
+        # Keep the unique constraint for active entries while retaining the original in trash.
+        key = "trash:" + entry_id
+        if restore:
+            key = _library_content_hash(
+                row["section_kind"], ResumeItem.model_validate_json(row["item_payload"]), row["language"]
+            )
+            if connection.execute("SELECT 1 FROM library_entries WHERE content_hash=?", (key,)).fetchone():
+                raise LibraryError("库中已有相同素材，已保留回收站副本。", 409)
+        connection.execute(
+            "UPDATE library_entries SET deleted_at=?, updated_at=?, content_hash=?, "
+            "revision=revision+1, managed=1 WHERE id=?",
+            (None if restore else now, now, key, entry_id),
+        )
+        return _library_entry_from_row(_library_row(connection, entry_id, revision + 1, deleted=not restore))
 
 
 def _select_row(
@@ -421,7 +500,7 @@ def _sync_library_source_language(
 ) -> None:
     rows = connection.execute(
         "SELECT id, language, section_kind, item_payload "
-        "FROM library_entries WHERE source_resume_id = ?",
+        "FROM library_entries WHERE source_resume_id = ? AND managed = 0 AND deleted_at IS NULL",
         (document.id,),
     ).fetchall()
     for row in rows:
@@ -436,13 +515,11 @@ def _sync_library_source_language(
             (content_hash, row["id"]),
         ).fetchone()
         if duplicate is not None:
-            connection.execute(
-                "DELETE FROM library_entries WHERE id = ?", (row["id"],)
-            )
+            # Never discard an existing entry on a conflicting language correction.
             continue
         connection.execute(
             "UPDATE library_entries SET language = ?, content_hash = ?, "
-            "updated_at = ? WHERE id = ?",
+            "updated_at = ?, revision = revision + 1 WHERE id = ?",
             (
                 document.language,
                 content_hash,
@@ -694,6 +771,22 @@ def validate_backup(path: Path) -> None:
                     raise InvalidBackupError(
                         f"备份中的简历数据无效：{row['id']}"
                     ) from exc
+            # Older backups may predate the library (or its language/revision columns).
+            fields = {r["name"] for r in connection.execute("PRAGMA table_info(library_entries)")}
+            if fields:
+                required = {"id", "item_payload", "section_kind", "section_title", "content_hash",
+                            "search_text", "created_at", "source_filename", "source_resume_id",
+                            "source_resume_title"}
+                if not required.issubset(fields):
+                    raise InvalidBackupError("备份中的素材表结构不完整。")
+                for row in connection.execute("SELECT * FROM library_entries"):
+                    value = dict(row)
+                    value.setdefault("updated_at", value["created_at"])
+                    try:
+                        value["item"] = ResumeItem.model_validate_json(value["item_payload"])
+                        LibraryEntry.model_validate(value)
+                    except ValidationError as exc:
+                        raise InvalidBackupError("备份中的素材数据无效。") from exc
     except sqlite3.DatabaseError as exc:
         raise InvalidBackupError("文件不是有效的 SQLite 简历备份。") from exc
 
@@ -728,6 +821,7 @@ def bump_all_revisions(minimum_revision: int = 0) -> int:
             current_max + 1,
             minimum_revision,
         )
+        connection.execute("UPDATE library_entries SET revision = revision + ?", (first_revision,))
         for offset, row in enumerate(rows):
             revision = first_revision + offset
             payload = json.loads(row["payload"])

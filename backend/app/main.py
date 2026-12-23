@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import mimetypes
-import warnings
 from contextlib import asynccontextmanager
 from io import BytesIO
 from pathlib import Path
@@ -26,10 +25,13 @@ from PIL import Image, UnidentifiedImageError
 from . import backup, db
 from .exporter import export_pdf
 from .language import ResumeLanguage
-from .parsers import parse_resume
+from .exchange import Exchange, Format, clone_sections, decode, group_entries
 from .schemas import (
     DuplicateRequest,
     LibraryEntry,
+    Material,
+    MaterialUpdate,
+    NewResume,
     RenameRequest,
     ResumeDocument,
     ResumeProfile,
@@ -49,7 +51,6 @@ from .settings import (
 async def lifespan(_: FastAPI):
     ensure_directories()
     db.init_db()
-    _reload_personal_library_from_uploads()
     yield
 
 
@@ -63,32 +64,35 @@ app.add_middleware(
 )
 
 
-def _reload_personal_library_from_uploads() -> int:
-    """Reparse saved imports on startup without overwriting edited resumes."""
+@app.post("/api/library/reparse")
+def reparse_library() -> dict[str, int]:
+    """Only run at the user's request. Never replace edited library entries."""
 
     source_documents: list[ResumeDocument] = []
+    failed = 0
     for source_path in sorted(UPLOAD_DIR.iterdir()):
         if source_path.suffix.lower() not in {".md", ".markdown", ".docx"}:
             continue
         document = db.get_resume(source_path.stem, include_deleted=True)
-        if document is None:
+        if document is None or not document.source.captured:
             continue
         try:
-            parsed = parse_resume(document.source.filename, source_path.read_bytes())
-        except (OSError, ValueError) as exc:
-            warnings.warn(
-                f"无法重新解析已保存的简历原件 {source_path.name}：{exc}",
-                RuntimeWarning,
-                stacklevel=2,
-            )
-            return 0
+            parsed, packet = decode(source_path.name, source_path.read_bytes())
+            if packet and packet.type == "resume":
+                continue
+        except (OSError, ValueError):
+            failed += 1
+            continue
         source_document = document.model_copy(deep=True)
         source_document.sections = parsed.sections
         source_documents.append(source_document)
 
-    if not source_documents:
-        return 0
-    return db.refresh_library_entries(source_documents)
+    return {"added": db.refresh_library_entries(source_documents), "failed": failed}
+
+
+@app.exception_handler(db.LibraryError)
+async def library_error(_: Request, exc: db.LibraryError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
 
 
 @app.exception_handler(db.RevisionConflictError)
@@ -130,12 +134,58 @@ def get_library(
     kind: Optional[SectionKind] = Query(default=None),
     language: Optional[ResumeLanguage] = Query(default=None),
     query: str = Query(default="", max_length=200),
+    trash: bool = False,
 ) -> list[LibraryEntry]:
     return db.list_library_entries(
         section_kind=kind,
         language=language,
         query=query,
+        deleted_only=trash,
     )
+
+
+@app.post("/api/library", response_model=LibraryEntry)
+def create_material(data: Material):
+    return db.save_material(data)
+
+
+@app.put("/api/library/{entry_id}", response_model=LibraryEntry)
+def edit_material(entry_id: str, data: MaterialUpdate):
+    return db.save_material(data, entry_id, data.revision)
+
+
+@app.delete("/api/library/{entry_id}", response_model=LibraryEntry)
+def trash_material(entry_id: str, revision: int = Query(ge=0)):
+    return db.trash_material(entry_id, revision)
+
+
+@app.post("/api/library/{entry_id}/restore", response_model=LibraryEntry)
+def restore_material(entry_id: str, revision: int = Query(ge=0)):
+    return db.trash_material(entry_id, revision, restore=True)
+
+
+def _download(packet: Exchange, format: Format) -> Response:
+    return Response(
+        packet.encode(format),
+        media_type="application/json" if format == "json" else "text/markdown",
+        headers={"Content-Disposition": f'attachment; filename="{packet.type}-{packet.language}.{format}"'},
+    )
+
+
+@app.get("/api/library/export")
+def export_library(language: ResumeLanguage, format: Format = "json"):
+    entries = db.list_library_entries(language=language)
+    packet = Exchange(schema_version="1.0", type="library", language=language,
+                      sections=group_entries(list(reversed(entries))))
+    return _download(packet, format)
+
+
+@app.get("/api/library/{entry_id}", response_model=LibraryEntry)
+def get_material(entry_id: str):
+    entry = db.get_material(entry_id)
+    if not entry:
+        raise HTTPException(404, "素材不存在。")
+    return entry
 
 
 @app.get("/api/resumes/{resume_id}", response_model=ResumeDocument)
@@ -152,6 +202,22 @@ def _latest_profile() -> ResumeProfile | None:
         return None
     document = db.get_resume(summaries[0].id)
     return document.profile if document else None
+
+
+@app.post("/api/resumes", response_model=ResumeDocument)
+def create_resume(data: NewResume):
+    if not data.title.strip():
+        raise HTTPException(422, "请填写版本名称。")
+    profile = _latest_profile() if data.reuse_profile else None
+    return db.create_resume({
+        "id": uuid4().hex, "title": data.title.strip(), "language": data.language,
+        "profile": profile or ResumeProfile(), "sections": clone_sections(data.sections),
+    }, capture_library=False)
+
+
+@app.get("/api/resumes/{resume_id}/exchange")
+def export_resume(resume_id: str, format: Format = "json", include_profile: bool = False):
+    return _download(Exchange.from_resume(get_resume(resume_id), include_profile), format)
 
 
 def _validated_image_extension(data: bytes) -> str:
@@ -173,30 +239,52 @@ def _validated_image_extension(data: bytes) -> str:
     return {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}[image_format]
 
 
-@app.post("/api/import", response_model=ResumeDocument)
-async def import_resume(file: UploadFile = File(...)) -> ResumeDocument:
+async def _read_import(file: UploadFile):
     filename = Path(file.filename or "resume").name
     suffix = Path(filename).suffix.lower()
-    if suffix not in {".md", ".markdown", ".docx"}:
-        raise HTTPException(status_code=415, detail="仅支持 Markdown 和 DOCX 文件。")
+    if suffix not in {".md", ".markdown", ".docx", ".json"}:
+        raise HTTPException(status_code=415, detail="仅支持 Markdown、DOCX 和 Web Resume JSON 文件。")
 
-    data = await file.read()
+    data = await file.read(10 * 1024 * 1024 + 1)
     if not data:
         raise HTTPException(status_code=400, detail="上传文件为空。")
     if len(data) > 10 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="文件不能超过 10MB。")
 
-    resume_id = uuid4().hex
-    stored_name = f"{resume_id}{suffix}"
-
     try:
-        parsed = parse_resume(filename, data)
+        parsed, packet = decode(filename, data)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return filename, data, parsed, packet
+
+
+@app.post("/api/library/import")
+async def import_materials(file: UploadFile = File(...), language: Optional[ResumeLanguage] = None):
+    filename, _, parsed, _ = await _read_import(file)
+    now = db.utcnow()
+    doc = ResumeDocument(id=uuid4().hex, title=Path(filename).stem,
+                         language=language or parsed.language, sections=parsed.sections,
+                         source={"filename": filename}, created_at=now, updated_at=now)
+    count = sum(len(section.items) for section in doc.sections)
+    if not count:
+        raise HTTPException(422, "没有可入库的素材。")
+    added = db.refresh_library_entries([doc])
+    return {"added": added, "skipped": count - added, "language": doc.language,
+            "warnings": parsed.warnings}
+
+
+@app.post("/api/import", response_model=ResumeDocument)
+async def import_resume(file: UploadFile = File(...),
+                        capture: Optional[bool] = None) -> ResumeDocument:
+    filename, data, parsed, packet = await _read_import(file)
+    suffix = Path(filename).suffix.lower()
+    resume_id = uuid4().hex
+    capture = (packet is None or packet.type == "library") if capture is None else capture
+    stored_name = f"{resume_id}{suffix}"
 
     (UPLOAD_DIR / stored_name).write_bytes(data)
 
-    if suffix in {".md", ".markdown"}:
+    if suffix in {".md", ".markdown"} and not packet:
         previous = _latest_profile()
         for field in ("name", "email", "phone"):
             if not getattr(parsed.profile, field) and previous:
@@ -226,13 +314,16 @@ async def import_resume(file: UploadFile = File(...)) -> ResumeDocument:
     return db.create_resume(
         {
             "id": resume_id,
-            "title": f"{title} - 基础版",
+            "title": packet.title if packet and packet.title else f"{title} - 基础版",
+            **({"appearance": packet.appearance} if packet and packet.appearance else {}),
             "language": parsed.language,
             "profile": parsed.profile,
             "sections": parsed.sections,
             "warnings": parsed.warnings,
-            "source": {"filename": filename, "format": "docx" if suffix == ".docx" else "md"},
-        }
+            "source": {"filename": filename, "captured": capture,
+                       "format": suffix[1:] if suffix in {".docx", ".json"} else "md"},
+        },
+        capture_library=capture,
     )
 
 

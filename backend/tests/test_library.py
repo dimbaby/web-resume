@@ -471,7 +471,7 @@ def test_loading_resume_repairs_legacy_year_ending_italic_subtitle(
     assert repaired.bullets[0].content[0].text == "完整项目要点"
 
 
-def test_startup_reparses_saved_upload_for_library_without_overwriting_editor(
+def test_reparse_is_explicit_and_additive_without_overwriting_editor(
     tmp_path, monkeypatch
 ) -> None:
     configure_database(tmp_path, monkeypatch)
@@ -502,8 +502,11 @@ def test_startup_reparses_saved_upload_for_library_without_overwriting_editor(
     with TestClient(main.app) as client:
         library = client.get("/api/library").json()
         stored = client.get(f"/api/resumes/{document.id}").json()
-
-    assert len(library) == 1
+        assert len(library) == 1
+        assert library[0]["item"]["title"][0]["text"] == "网页中编辑后的项目"
+        assert client.post("/api/library/reparse").json()["added"] == 1
+        library = client.get("/api/library").json()
+    assert len(library) == 2
     assert library[0]["item"]["title"][0]["text"] == "重新识别项目"
     assert library[0]["item"]["subtitle"][0]["text"] == (
         "京东物流 ｜ Submitted to AAAI 2027"
@@ -523,10 +526,9 @@ def test_startup_reparses_saved_upload_for_library_without_overwriting_editor(
     with TestClient(main.app) as client:
         refreshed = client.get("/api/library").json()
         stored_again = client.get(f"/api/resumes/{document.id}").json()
-
-    assert refreshed[0]["item"]["title"][0]["text"] == (
-        "第二次启动重新识别项目"
-    )
+        assert refreshed == library
+        assert client.post("/api/library/reparse").json()["added"] == 1
+        assert len(client.get("/api/library").json()) == 3
     assert stored_again["sections"][0]["items"][0]["title"][0]["text"] == (
         "网页中编辑后的项目"
     )
@@ -553,7 +555,7 @@ def test_refreshing_import_library_preserves_unrelated_history(
 
     db.refresh_library_entries([refreshed])
 
-    assert db.list_library_entries(query="旧识别项目") == []
+    assert len(db.list_library_entries(query="旧识别项目")) == 1
     assert len(db.list_library_entries(query="重新识别项目")) == 1
     assert len(db.list_library_entries(query="保留的历史项目")) == 1
 

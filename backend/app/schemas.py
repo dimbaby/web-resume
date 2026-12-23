@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Literal, Optional
+from uuid import uuid4
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -23,12 +24,12 @@ class TextStyle(BaseModel):
 
 
 class ResumeBullet(BaseModel):
-    id: str
+    id: str = Field(default_factory=lambda: uuid4().hex)
     content: RichText = Field(default_factory=list)
 
 
 class ResumeItem(BaseModel):
-    id: str
+    id: str = Field(default_factory=lambda: uuid4().hex)
     title: RichText = Field(default_factory=list)
     subtitle: RichText = Field(default_factory=list)
     title_style: TextStyle = Field(
@@ -54,7 +55,7 @@ SectionKind = Literal[
 
 
 class ResumeSection(BaseModel):
-    id: str
+    id: str = Field(default_factory=lambda: uuid4().hex)
     kind: SectionKind = "custom"
     title: str
     items: list[ResumeItem] = Field(default_factory=list)
@@ -68,8 +69,9 @@ class ResumeProfile(BaseModel):
 
 
 class SourceInfo(BaseModel):
+    captured: bool = True
     filename: str = ""
-    format: Literal["md", "docx", "manual"] = "manual"
+    format: Literal["md", "docx", "manual", "json"] = "manual"
 
 
 TemplateStyle = Literal["reference", "ats", "modern", "compact", "elegant"]
@@ -194,6 +196,8 @@ class ResumeSummary(BaseModel):
 
 class LibraryEntry(BaseModel):
     id: str
+    revision: int = 0
+    deleted_at: Optional[datetime] = None
     language: ResumeLanguage = "zh"
     section_kind: SectionKind
     section_title: str
@@ -212,3 +216,21 @@ class DuplicateRequest(BaseModel):
 class RenameRequest(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     revision: int = Field(ge=0)
+
+
+class Material(BaseModel, extra="forbid"):
+    language: ResumeLanguage
+    section_kind: SectionKind
+    section_title: str = Field(min_length=1)
+    item: ResumeItem
+
+
+class MaterialUpdate(Material):
+    revision: int = Field(ge=0)
+
+
+class NewResume(BaseModel, extra="forbid"):
+    title: str = Field(min_length=1, max_length=120)
+    language: ResumeLanguage
+    sections: list[ResumeSection] = Field(default_factory=list)
+    reuse_profile: bool = False
