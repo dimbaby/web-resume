@@ -8,9 +8,11 @@ struct Startup: Decodable {
 }
 
 final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    let worker = Process()
-    private let input = Pipe()
-    private var library: Library?
+    private var worker = Process()
+    private var input = Pipe()
+    var library: Library?
+    private var previous: Library?
+    var switching = false
     private var exiting = false
     private var closing = false
     private var ready = false
@@ -42,6 +44,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.setFrameAutosaveName("Workspace")
             let config = WKWebViewConfiguration()
             config.websiteDataStore = .nonPersistent()
+            config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "workspace")
             if #available(macOS 14.0, *) { config.preferences.inactiveSchedulingPolicy = .none }
             #if SMOKE_TEST
             // WindowServer may be locked on a build host. Only advance layout
@@ -76,7 +79,8 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if selected.linking { worker.arguments?.append("--link") }
         if selected.requireExisting { worker.arguments?.append("--existing") }
         worker.environment = [
-            "RESUME_DATA_DIR": selected.folder.path, "HOME": NSHomeDirectory(),
+            "RESUME_DATA_DIR": selected.folder.path, "HOME": Library.home.path,
+            "WEBRESUME_SHARED": selected.requireExisting || selected.remember ? "1" : "0",
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "en_US.UTF-8",
             "TMPDIR": NSTemporaryDirectory()
         ]
@@ -96,6 +100,65 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    func changeLibrary(to folder: URL, migrate: Bool, reply: @escaping (Any?, String?) -> Void) {
+        guard !switching, let current = library, current.requireExisting || current.remember else {
+            reply(nil, "当前资料库不能切换。"); return
+        }
+        switching = true
+        let helper = Process()
+        helper.environment = worker.environment
+        helper.executableURL = worker.executableURL
+        helper.arguments = ["--workspace", migrate ? "migrate" : "switch", folder.path]
+        let output = Pipe()
+        helper.standardError = output
+        helper.standardOutput = output
+        do { try helper.run() }
+        catch { switching = false; reply(nil, error.localizedDescription); return }
+        DispatchQueue.global().async {
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            helper.waitUntilExit()
+            DispatchQueue.main.async {
+                guard helper.terminationStatus == 0 else {
+                    self.switching = false
+                    reply(nil, String(decoding: data, as: UTF8.self))
+                    return
+                }
+                reply("正在打开资料库…", nil)
+                self.previous = current
+                self.worker.terminationHandler = nil
+                self.input.fileHandleForWriting.closeFile()
+                self.input = Pipe()
+                self.worker = Process()
+                self.origin = nil
+                self.ready = false
+                let next = Library(folder: folder, linking: !migrate, requireExisting: true)
+                self.library = next
+                do { try self.launch(next) }
+                catch { self.recover(error.localizedDescription) }
+            }
+        }
+    }
+
+    private func recover(_ reason: String) {
+        guard let old = previous, let failed = library else { fail(reason); return }
+        previous = nil
+        do {
+            let selected = try String(contentsOf: Library.config, encoding: .utf8)
+            guard URL(fileURLWithPath: selected).resolvingSymlinksInPath().path ==
+                    failed.folder.resolvingSymlinksInPath().path, Library.hasDatabase(old.folder)
+                else { fail(reason); return }
+            try Library(folder: old.folder, remember: true).saveLocation()
+            worker.terminationHandler = nil
+            input.fileHandleForWriting.closeFile()
+            input = Pipe()
+            worker = Process()
+            let original = Library(folder: old.folder, requireExisting: true)
+            library = original
+            _ = message("无法打开新资料库，已切回原目录", reason)
+            try launch(original)
+        } catch { fail(error.localizedDescription) }
+    }
+
     private func open(_ response: Startup?) {
         guard !exiting else { return }
         guard let url = response?.origin, url.host == "127.0.0.1", let token = response?.token,
@@ -103,7 +166,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                                    .value: token, .discard: "TRUE",
                                                    HTTPCookiePropertyKey("HttpOnly"): "TRUE",
                                                    HTTPCookiePropertyKey("SameSite"): "Strict"]) else {
-            fail(response?.error ?? "请检查资料库目录的读写权限和可用空间。")
+            recover(response?.error ?? "请检查资料库目录的读写权限和可用空间。")
             return
         }
         do { try library?.saveLocation() }
@@ -120,6 +183,8 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func loaded() {
+        switching = false
+        previous = nil
         spinner.stopAnimation(nil)
         spinner.removeFromSuperview()
         ready = true
@@ -160,6 +225,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if switching && !exiting { return .terminateCancel }
         if exiting || !ready { return .terminateNow }
         if closing { return .terminateCancel }
         closing = true
@@ -190,14 +256,27 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         input.fileHandleForWriting.closeFile()
     }
 
-    @objc private func showFolder() {
+    @objc func showFolder() {
         if let selected = library { NSWorkspace.shared.open(selected.folder) }
     }
 
-    @objc private func copyCLI() {
+    @objc func copyCLI() {
         let path = Bundle.main.resourceURL!.appendingPathComponent("runtime/webresume").path
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString("'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'", forType: .string)
+    }
+
+    @objc private func showSettings() {
+        guard ready, !switching else { return }
+        if web.url?.path == "/" {
+            web.evaluateJavaScript("""
+                if (!document.querySelector('[aria-modal="true"]')) {
+                    document.querySelector('[data-workspace-settings]')?.click()
+                }
+                """)
+        } else {
+            _ = message("请先返回首页", "请保存当前修改后，在首页打开设置。")
+        }
     }
 
     private func configureMenus() {
@@ -209,6 +288,7 @@ final class Desktop: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let app = group("Web Resume")
         app.addItem(withTitle: "关于简历工坊", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",").target = self
         app.addItem(.separator())
         app.addItem(withTitle: "在访达中显示资料库", action: #selector(showFolder), keyEquivalent: "").target = self
         app.addItem(withTitle: "复制内置 CLI 路径", action: #selector(copyCLI), keyEquivalent: "").target = self

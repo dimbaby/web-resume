@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArchiveRestore, Files, HardDrive, History, LayoutGrid, List, Search, SquarePen,
-  DatabaseBackup, Plus, Library,
+  DatabaseBackup, Plus, Library, Settings,
   FileText,
   FolderOpen,
   Pencil,
@@ -21,6 +21,7 @@ import type { ResumeSummary } from "../types";
 import { formatTime } from "../utils";
 import { CreateDialog } from "../components/WorkspaceDialogs";
 import { MaterialsPanel } from "./MaterialsPanel";
+import { SettingsDialog } from "../components/SettingsDialog";
 
 export function HomePage() {
   const [resumes, setResumes] = useState<ResumeSummary[]>([]);
@@ -28,6 +29,7 @@ export function HomePage() {
   const [loading, setLoading] = useState(true);
   const [importing, setImporting] = useState(false);
   const [materials, setMaterials] = useState(false);
+  const [settings, setSettings] = useState(false);
   const [creating, setCreating] = useState<"zh" | "en" | null>(null);
   const [versionOnly, setVersionOnly] = useState(false);
   const [restoreEpoch, setRestoreEpoch] = useState(0);
@@ -207,6 +209,9 @@ export function HomePage() {
           <button onClick={() => restoreRef.current?.click()}>
             <ArchiveRestore size={18} /> 恢复备份
           </button>
+          <button data-workspace-settings disabled={importing} onClick={() => setSettings(true)}>
+            <Settings size={18} /> 设置
+          </button>
         </nav>
         <span className="storage"><HardDrive size={16} /> 本地存储</span>
       </aside>
@@ -214,6 +219,10 @@ export function HomePage() {
         onChange={(event) => setRestoreFile(event.target.files?.[0] ?? null)} />
       {creating && <CreateDialog initial={creating} fromLibrary={materials || resumes.length > 0}
         onClose={() => setCreating(null)} />}
+      {settings && <SettingsDialog onClose={() => setSettings(false)} onRestored={() => {
+        setRestoreEpoch((value) => value + 1);
+        void refreshLibrary(true);
+      }} />}
       {materials ? <MaterialsPanel key={restoreEpoch} onCreate={setCreating} message={error || notice} /> :
       <section className="archive">
         <header className="archive-heading">

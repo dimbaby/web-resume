@@ -7,6 +7,13 @@ import type {
 } from "./types";
 
 export type RevisionedResumeDocument = ResumeDocument & { revision: number };
+export type Snapshot = {
+  name: string; kind: "daily" | "manual" | "pre-restore" | "imported"; time: string; bytes: number;
+};
+export type WorkspaceSettings = {
+  path: string; automatic: boolean; shared: boolean; standard: boolean; resumes: number; materials: number;
+  version: string; history: Snapshot[];
+};
 
 export class ApiError extends Error {
   status: number;
@@ -55,7 +62,14 @@ export async function downloadExchange(url: string, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
+const settingsHeaders = { "X-Web-Resume": "settings" };
 export const api = {
+  settings: () => request<WorkspaceSettings>("/api/settings"),
+  automatic: (enabled: boolean) => request<WorkspaceSettings>("/api/settings/automatic?enabled=" + enabled,
+    { method: "PUT", headers: settingsHeaders }),
+  snapshot: () => request<WorkspaceSettings>("/api/settings/snapshot", { method: "POST", headers: settingsHeaders }),
+  restoreSnapshot: (name: string) => request<{safety_backup: string}>(
+    "/api/settings/restore?name=" + encodeURIComponent(name), { method: "POST", headers: settingsHeaders }),
   create: (title: string, language: ResumeLanguage, sections: ResumeSection[], reuse_profile: boolean) =>
     write<ResumeDocument>("/api/resumes", { title, language, sections, reuse_profile }),
   materials: (trash: boolean) => request<StoredMaterial[]>("/api/library?trash=" + trash),

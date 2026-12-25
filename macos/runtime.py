@@ -11,17 +11,7 @@ import sqlite3
 import sys
 
 
-def data_directory() -> Path:
-    override = os.getenv("RESUME_DATA_DIR")
-    if override:
-        return Path(override).expanduser().resolve()
-    location = Path.home() / "Library/Application Support/Web Resume/location.txt"
-    if not location.is_file():
-        raise RuntimeError("请先打开 Web Resume 选择资料库，或指定 RESUME_DATA_DIR。")
-    path = Path(location.read_text(encoding="utf-8"))
-    if not path.is_absolute() or not (path / "resumes.sqlite3").is_file():
-        raise RuntimeError("找不到已选资料库，请打开 Web Resume 重新选择目录。")
-    return path
+from backend.app.location import data_directory, tracks_selection
 
 
 def prepare_data(*, linking=False, require_existing=False):
@@ -93,9 +83,13 @@ def main():
     if command in ("--help", "-h"):
         print("Web Resume · 桌面版 CLI\n"
               "  webresume resume --help\n  webresume library --help\n"
-              "  webresume --backup [文件路径]\n  webresume --data-dir")
+              "  webresume --backup [文件路径]\n  webresume --data-dir\n  webresume --version")
         return 0
-    if command not in ("resume", "library", "--desktop", "--backup", "--data-dir"):
+    if command == "--version":
+        from backend.app.main import app
+        print(app.version)
+        return 0
+    if command not in ("resume", "library", "--desktop", "--backup", "--data-dir", "--workspace"):
         raise ValueError("不支持的命令，请使用 --help。源码版 webresume 的命令不受影响。")
     if command in ("resume", "library") and ({"--help", "-h"} & set(sys.argv)):
         from backend.app import cli
@@ -104,10 +98,18 @@ def main():
     if command == "--data-dir":
         print(data)
         return 0
+    if tracks_selection():
+        os.environ["WEBRESUME_SHARED"] = "1"
     os.environ["RESUME_DATA_DIR"] = str(data)
     if getattr(sys, "frozen", False):
         resources = Path(sys.executable).resolve().parents[1]
         os.environ["CHROME_PATH"] = str(resources / "chromium/chrome-headless-shell")
+    if command == "--workspace":
+        from backend.app import workspace
+        if len(sys.argv) != 4 or sys.argv[2] not in ("migrate", "switch"):
+            raise ValueError("请选择迁移或切换资料库。")
+        print(workspace.relocate(Path(sys.argv[3]), migrate=sys.argv[2] == "migrate"))
+        return 0
     prepare_data(linking=command == "--desktop" and "--link" in sys.argv,
                  require_existing=command == "--desktop" and "--existing" in sys.argv)
     if command == "--desktop":

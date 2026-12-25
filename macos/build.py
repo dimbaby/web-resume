@@ -115,7 +115,8 @@ def bundle(work, runtime, chromium, *, smoke=False):
     shutil.copytree(chromium, resources / "chromium", ignore=shutil.ignore_patterns(".DS_Store"))
     extras = ["-D", "SMOKE_TEST", MAC / "Smoke.swift"] if smoke else []
     run("xcrun", "swiftc", "-O", "-target", "arm64-apple-macosx13.0",
-        MAC / "main.swift", MAC / "Library.swift", MAC / "WebView.swift", *extras, "-o", macos / "Web Resume")
+        MAC / "main.swift", MAC / "Library.swift", MAC / "WebView.swift", MAC / "Settings.swift",
+        *extras, "-o", macos / "Web Resume")
     run("codesign", "--force", "--sign", "-", "--timestamp=none", app)
     run("codesign", "--verify", "--deep", "--strict", app)
     return app

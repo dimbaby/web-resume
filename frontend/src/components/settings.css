@@ -1,0 +1,67 @@
+.settings-dialog {
+  display: grid;
+  grid-template-columns: 186px minmax(0, 1fr);
+  width: min(100%, 780px);
+  height: min(88dvh, 542px);
+  overflow: hidden;
+  background: var(--paper);
+  border-radius: 18px;
+  box-shadow: 0 20px 90px #121d2c35;
+}
+.settings-dialog > aside {
+  display: flex;
+  flex-direction: column;
+  padding: 22px 12px;
+  background: var(--soft);
+  border-right: 1px solid var(--line);
+}
+.settings-dialog h2, .settings-dialog h3, .settings-dialog h4 { color: var(--ink); margin: 0; }
+.settings-dialog h2 { padding-left: 14px; font-size: 20px; }
+.settings-dialog nav { display: grid; gap: 4px; margin-top: 22px; }
+.settings-dialog nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 9px;
+  font-weight: 500;
+}
+.settings-dialog nav button:hover { background: var(--paper); }
+.settings-dialog nav button[aria-current] { color: var(--accent); background: var(--tint); font-weight: 650; }
+.settings-dialog small { color: var(--muted); font-size: 12px; }
+.settings-dialog aside small { margin: auto 0 0 12px; }
+.settings-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.settings-pane > header, .settings-row, .settings-pane li, .settings-path, .settings-buttons, .settings-pane footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.settings-pane > header { padding: 15px 18px 15px 26px; border-bottom: 1px solid var(--line); }
+.settings-dialog h3 { font-size: 17px; }
+.settings-dialog h4 { font-size: 15px; font-weight: 650; }
+.settings-body { padding: 21px 26px 24px; overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+.settings-dialog p { color: var(--muted); margin: 6px 0 13px; line-height: 1.65; font-size: 13px; }
+.settings-path { padding: 9px 13px; min-height: 44px; background: var(--soft); border-radius: 9px; margin-bottom: 14px; }
+.settings-path code { font: 12px/1.6 ui-monospace, monospace; overflow-wrap: anywhere; user-select: all; }
+.settings-dialog hr { border: none; border-top: 1px solid var(--line); margin: 21px 0; }
+.settings-buttons, .settings-pane footer { justify-content: flex-start; flex-wrap: wrap; }
+.settings-buttons { margin: 6px 0 14px; }
+.settings-buttons button { min-height: 36px; font-size: 13px; padding: 0 14px; }
+.settings-dialog [role=switch] { background: var(--muted); width: 38px; height: 22px; border-radius: 22px; padding: 3px; }
+.settings-dialog [role=switch] span { display: block; background: white; width: 16px; height: 16px; border-radius: 50%; }
+.settings-dialog [role=switch][aria-checked=true] { background: var(--primary); }
+.settings-dialog [role=switch][aria-checked=true] span { margin-left: auto; }
+.settings-dialog ul { list-style: none; padding: 0; margin: 7px 0 0; }
+.settings-dialog li { border-bottom: 1px solid var(--line); padding: 11px 0; font-variant-numeric: tabular-nums; font-size: 13px; }
+.settings-dialog li small { display: block; margin-top: 3px; }
+.settings-pane footer { padding: 12px 24px; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
+.settings-pane footer[role=alert] { color: var(--danger); }
+@media (max-width: 700px) {
+  .settings-dialog { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); height: 90dvh; }
+  .settings-dialog > aside { padding: 8px; }
+  .settings-dialog aside small, .settings-dialog h2 { display: none; }
+  .settings-dialog nav { margin: 0; display: flex; justify-content: space-around; }
+  .settings-dialog nav button { padding: 9px; gap: 4px; font-size: 12px; }
+  .settings-body, .settings-pane > header { padding: 14px; }
+}

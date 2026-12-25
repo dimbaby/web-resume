@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import mimetypes
-from contextlib import asynccontextmanager
+import sqlite3
+from contextlib import ExitStack, asynccontextmanager
 from io import BytesIO
 from pathlib import Path
 from typing import Optional
@@ -21,8 +22,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
+from starlette.concurrency import run_in_threadpool
 
-from . import backup, db
+from . import backup, db, workspace
 from .exporter import export_pdf
 from .language import ResumeLanguage
 from .exchange import Exchange, Format, clone_sections, decode, group_entries
@@ -54,7 +56,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Web Resume API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="Web Resume API", version="1.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
@@ -62,6 +64,58 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def coordinate_writes(request: Request, call_next):
+    path = request.url.path
+    if not path.startswith("/api/") or path == "/api/health":
+        return await call_next(request)
+    root = db.DB_PATH.parent
+    with ExitStack() as stack:
+        try:
+            workspace.check_current(root)
+            if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+                if path.startswith("/api/settings/") and request.headers.get("x-web-resume") != "settings":
+                    return JSONResponse({"detail": "请从简历工坊设置中操作。"}, status_code=403)
+                await run_in_threadpool(stack.enter_context, workspace.locked(root))
+                content = path.startswith(("/api/resumes", "/api/library")) or path == "/api/import"
+                if content and not path.endswith("/export/pdf"):
+                    await run_in_threadpool(workspace.before_edit, root)
+        except (OSError, workspace.WorkspaceError) as error:
+            return JSONResponse({"detail": str(error)}, status_code=503)
+        return await call_next(request)
+
+
+@app.get("/api/settings")
+def get_settings():
+    return {**workspace.info(db.DB_PATH.parent), "version": app.version}
+
+
+@app.put("/api/settings/automatic")
+def change_automatic(enabled: bool):
+    try:
+        workspace.set_automatic(db.DB_PATH.parent, enabled)
+    except OSError as error:
+        raise HTTPException(status_code=503, detail=f"无法保存设置：{error}") from error
+    return get_settings()
+
+
+@app.post("/api/settings/snapshot")
+def keep_snapshot():
+    try:
+        workspace.snapshot(db.DB_PATH.parent)
+    except (ValueError, OSError, sqlite3.Error, workspace.WorkspaceError) as error:
+        raise HTTPException(status_code=503, detail=f"备份失败：{error}") from error
+    return get_settings()
+
+
+@app.post("/api/settings/restore")
+def restore_history(name: str):
+    try:
+        return workspace.restore_history(db.DB_PATH.parent, name)
+    except (ValueError, OSError, sqlite3.Error, workspace.WorkspaceError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 @app.post("/api/library/reparse")

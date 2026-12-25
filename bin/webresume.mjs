@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
@@ -17,8 +18,17 @@ const npmCommand = isWindows ? "npm.cmd" : "npm";
 const prodUrl = "http://127.0.0.1:8000";
 const devUrl = "http://127.0.0.1:5173";
 const healthUrl = "http://127.0.0.1:8000/api/health";
-const dataDir = process.env.RESUME_DATA_DIR || join(projectDir, "data");
-const pidPath = join(dataDir, "webresume.pid");
+const location = join(homedir(), "Library", "Application Support", "Web Resume", "location.txt");
+function dataDirectory() {
+  if (process.env.RESUME_DATA_DIR) return resolve(process.env.RESUME_DATA_DIR);
+  if (process.platform !== "darwin" || !existsSync(location)) return join(projectDir, "data");
+  const path = readFileSync(location, "utf8").replace(/[\r\n]+$/, "");
+  if (!path.startsWith("/") || !existsSync(join(path, "resumes.sqlite3"))) {
+    throw new Error("找不到已选资料库，请打开 Web Resume 重新选择目录。");
+  }
+  return path;
+}
+let pidPath;
 const scriptPath = fileURLToPath(import.meta.url);
 
 function usage() {
@@ -30,6 +40,7 @@ function usage() {
   webresume --serve      仅启动生产服务，不重新构建
   webresume --update     更新代码和依赖，不覆盖本地修改
   webresume --backup [路径]  创建包含简历、照片和原件的完整备份
+  webresume --data-dir   显示当前资料库的绝对路径
   webresume --restore 路径  从指定备份恢复数据
   webresume --test       运行后端和前端测试
   webresume --status     查看当前服务状态
@@ -405,8 +416,18 @@ async function main() {
   const command = args[0] ?? "--help";
   const noOpen = args.includes("--no-open");
   const shouldOpen = args.includes("--open");
+  if (process.env.RESUME_DATA_DIR) process.env.RESUME_DATA_DIR = resolve(process.env.RESUME_DATA_DIR);
+  if (!["--help", "-h", "help", "--test", "test", "--version"].includes(command)) {
+    pidPath = join(dataDirectory(), "webresume.pid");
+  }
 
   switch (command) {
+    case "--data-dir":
+      console.log(dataDirectory());
+      break;
+    case "--version":
+      console.log(JSON.parse(readFileSync(join(projectDir, "package.json"), "utf8")).version);
+      break;
     case "library":
     case "resume": {
       const child = spawnInherit(venvPythonPath(), ["-m", "backend.app.cli", ...args], {

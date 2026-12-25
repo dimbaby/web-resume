@@ -4,13 +4,30 @@ import WebKit
 
 extension Desktop {
     func smokeDestination(_ name: String) -> URL {
-        let data = URL(fileURLWithPath: ProcessInfo.processInfo.environment["RESUME_DATA_DIR"]!)
         print("WebKit download: \(name)")
-        return data.appendingPathComponent("window.pdf")
+        return Library.home.appendingPathComponent("window.pdf")
     }
 
     func runSmokeTest() {
         print("WebKit document ready")
+        if library?.folder.path != Library.standard.path {
+            web.callAsyncJavaScript("""
+                for (let i = 0; i < 100 && !document.querySelector('.open-resume'); i++)
+                    await new Promise(resolve => setTimeout(resolve, 80));
+                document.querySelector('[data-workspace-settings]').click();
+                for (let i = 0; i < 100; i++) {
+                    const migrate = Array.from(document.querySelectorAll('button'))
+                        .find(b => b.textContent.includes('迁移到应用数据目录'));
+                    if (migrate) { migrate.click(); return 'started'; }
+                    await new Promise(resolve => setTimeout(resolve, 80));
+                }
+                throw new Error('No migration action: ' + document.body.innerText.slice(-250));
+                """, arguments: [:], in: nil, in: .page) { result in
+                if case .failure(let error) = result { print(error); exit(1) }
+            }
+            return
+        }
+        print("Loaded migrated library")
         web.callAsyncJavaScript("""
             async function wait(find, label) {
                 for (let i = 0; i < 300; i++) {
@@ -21,6 +38,12 @@ extension Desktop {
                 throw new Error('Timeout: ' + label + ': ' + document.body.innerText.slice(0, 180));
             }
             const button = await wait(() => document.querySelector('.open-resume'), 'home');
+            document.querySelector('[data-workspace-settings]').click();
+            const buttons = () => Array.from(document.querySelectorAll('.settings-dialog button'));
+            (await wait(() => buttons().find(b => b.textContent === '命令行'), 'settings')).click();
+            (await wait(() => buttons().find(b => b.textContent === '安装命令行工具'), 'install')).click();
+            await wait(() => document.querySelector('.settings-dialog footer')?.textContent.includes('已安装'), 'CLI link');
+            document.querySelector('[aria-label="关闭设置"]').click();
             button.click();
             const pdf = await wait(() => Array.from(document.querySelectorAll('button'))
                 .find(b => b.textContent.includes('导出 PDF') && !b.disabled), 'preview');

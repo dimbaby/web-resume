@@ -5,6 +5,7 @@ import argparse
 import json
 from pathlib import Path
 import os
+import plistlib
 import sqlite3
 import subprocess
 import tempfile
@@ -18,6 +19,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def verify(app: Path, *, window: bool):
     app = app.resolve()
+    if window:
+        with (app / "Contents/Info.plist").open("rb") as file:
+            if plistlib.load(file)["CFBundleIdentifier"] != "io.github.dimbaby.webresume.test":
+                raise ValueError("窗口测试只能针对隔离的 smoke 构建运行。")
     cli = app / "Contents/Resources/runtime/webresume"
     assert not any(p.suffix in {".db", ".sqlite3", ".mdx", ".docx", ".pdf"}
                    or p.name in {"uploads", "resumes.sqlite3", "location.txt", ".env"}
@@ -28,6 +33,7 @@ def verify(app: Path, *, window: bool):
     env = dict(os.environ, RESUME_DATA_DIR=str(data), PATH="/usr/bin:/bin:/usr/sbin:/sbin")
     env.pop("WEBRESUME_CWD", None)
     env.pop("CHROME_PATH", None)
+    env.pop("WEBRESUME_SHARED", None)
 
     def command(*args):
         return subprocess.check_output([cli, *args], cwd=base, env=env, text=True, timeout=90)
@@ -43,9 +49,39 @@ def verify(app: Path, *, window: bool):
     copy = query("resume", "duplicate", doc["id"], "--name", "另一个版本")
     query("resume", "delete", copy["id"], "--revision", str(copy["revision"]))
     if window:
+        support = base / "Library/Application Support/Web Resume"
+        support.mkdir(parents=True)
+        (support / "location.txt").write_text(str(data))
+        env.pop("RESUME_DATA_DIR")
+        env.update(HOME=str(base), SMOKE_HOME=str(base))
         subprocess.run([app / "Contents/MacOS/Web Resume"], check=True, timeout=75, env=env, cwd=base)
+        assert (data / "resumes.sqlite3").exists()
+        old_data = data
+        data = support / "data"
+        link = base / ".local/bin/webresume"
+        assert link.is_symlink() and link.resolve() == cli.resolve()
+        assert subprocess.check_output([link, "--data-dir"], text=True, env=env).strip() == str(data)
+        assert command("--data-dir").strip() == str(data)
         assert query("resume", "list")[0]["title"] == "Mac 自动保存"
-        pdf = data / "window.pdf"
+        source = ROOT / "bin/webresume"
+        source_env = {**env, "PATH": os.environ["PATH"]}
+        def original(*args):
+            return subprocess.check_output([source, *args], cwd=base, env=source_env, text=True, timeout=60).strip()
+        assert original("--data-dir") == str(data)
+        if (ROOT / ".venv/bin/python").is_file():
+            current = json.loads(original("resume", "get", doc["id"], "--json"))
+            assert current["title"] == "Mac 自动保存"
+            original("resume", "rename", doc["id"], "--name", "源码 CLI", "--revision",
+                     str(current["revision"]), "--json")
+            assert query("resume", "get", doc["id"])["title"] == "源码 CLI"
+            command("--workspace", "switch", old_data)
+            assert original("--data-dir") == str(old_data)
+            assert query("resume", "get", doc["id"])["title"] == doc["title"]
+            command("--workspace", "switch", data)
+            assert original("--data-dir") == str(data)
+            print("原版入口、App 和内置 CLI 双向验证通过", flush=True)
+        env["RESUME_DATA_DIR"] = str(data)
+        pdf = base / "window.pdf"
     else:
         result = query("resume", "export", doc["id"], "--format", "pdf")
         pdf = Path(result["path"])
@@ -77,7 +113,10 @@ def verify(app: Path, *, window: bool):
             worker.stdin.close()
             assert worker.wait(timeout=12) == 0
     assert len(query("library", "list")) == len(entries)
-    archive, = (data / "backups").glob("*.zip")
+    archive = max((data / "backups").glob("web-resume-*.zip"), key=lambda p: p.stat().st_mtime_ns)
+    daily, = (data / "backups").glob("daily-*.zip")
+    with ZipFile(daily) as saved:
+        assert saved.testzip() is None
     with ZipFile(archive) as saved:
         assert saved.testzip() is None
         assert saved.read("uploads/" + doc["id"] + ".md") == (ROOT / "docs/examples/resume-zh.md").read_bytes()

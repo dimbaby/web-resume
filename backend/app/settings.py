@@ -5,9 +5,11 @@ import shutil
 import sys
 from pathlib import Path
 
+from .location import data_directory
+
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
-DATA_DIR = Path(os.getenv("RESUME_DATA_DIR", ROOT_DIR / "data")).resolve()
+DATA_DIR = data_directory(ROOT_DIR / "data")
 UPLOAD_DIR = DATA_DIR / "uploads"
 ASSET_DIR = DATA_DIR / "assets"
 EXPORT_DIR = DATA_DIR / "exports"

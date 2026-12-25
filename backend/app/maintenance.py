@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from . import backup, db
+from . import backup, db, workspace
 from .settings import ASSET_DIR, BACKUP_DIR, UPLOAD_DIR
 
 
@@ -18,6 +18,11 @@ def main() -> None:
     restore.add_argument("source", type=Path)
 
     args = parser.parse_args()
+    with workspace.locked(db.DB_PATH.parent):
+        run_command(args)
+
+
+def run_command(args) -> None:
     if args.command == "backup":
         path = backup.create_full_backup(
             backup_dir=BACKUP_DIR,

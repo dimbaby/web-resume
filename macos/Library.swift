@@ -6,7 +6,11 @@ struct Library {
     var remember = false
     var requireExisting = false
 
+    #if SMOKE_TEST
+    static let home = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SMOKE_HOME"]!)
+    #else
     static let home = FileManager.default.homeDirectoryForCurrentUser
+    #endif
     static let support = home.appendingPathComponent("Library/Application Support/Web Resume")
     static let config = support.appendingPathComponent("location.txt")
     static let standard = support.appendingPathComponent("data")
@@ -57,7 +61,7 @@ struct Library {
             return Library(folder: URL(fileURLWithPath: override))
         }
         if FileManager.default.fileExists(atPath: config.path) {
-            let path = try String(contentsOf: config, encoding: .utf8)
+            let path = try String(contentsOf: config, encoding: .utf8).trimmingCharacters(in: .newlines)
             if path.hasPrefix("/"), hasDatabase(URL(fileURLWithPath: path)) {
                 return Library(folder: URL(fileURLWithPath: path), requireExisting: true)
             }
@@ -93,6 +97,6 @@ struct Library {
         guard remember else { return }
         try FileManager.default.createDirectory(at: Self.support, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
-        try folder.path.write(to: Self.config, atomically: true, encoding: .utf8)
+        try folder.resolvingSymlinksInPath().path.write(to: Self.config, atomically: true, encoding: .utf8)
     }
 }
