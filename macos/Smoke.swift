@@ -38,12 +38,25 @@ extension Desktop {
                 throw new Error('Timeout: ' + label + ': ' + document.body.innerText.slice(0, 180));
             }
             const button = await wait(() => document.querySelector('.open-resume'), 'home');
+            const archive = document.querySelector('.archive');
+            const card = button.closest('.resume-card');
+            for (let i = 0; i < 24; i++) card.after(card.cloneNode(true));
+            const checkScroll = () => {
+                archive.scrollTop = archive.scrollHeight;
+                const last = archive.querySelector('.resume-card:last-child');
+                if (archive.scrollTop <= 0 || last.getBoundingClientRect().bottom > innerHeight + 1)
+                    throw new Error('Cannot reach last resume');
+                archive.scrollTop = 0;
+            };
+            checkScroll();
             document.querySelector('[data-workspace-settings]').click();
             const buttons = () => Array.from(document.querySelectorAll('.settings-dialog button'));
             (await wait(() => buttons().find(b => b.textContent === '命令行'), 'settings')).click();
             (await wait(() => buttons().find(b => b.textContent === '安装命令行工具'), 'install')).click();
             await wait(() => document.querySelector('.settings-dialog footer')?.textContent.includes('已安装'), 'CLI link');
             document.querySelector('[aria-label="关闭设置"]').click();
+            await wait(() => getComputedStyle(archive).overflowY === 'auto', 'unlock scroll');
+            checkScroll();
             button.click();
             const pdf = await wait(() => Array.from(document.querySelectorAll('button'))
                 .find(b => b.textContent.includes('导出 PDF') && !b.disabled), 'preview');

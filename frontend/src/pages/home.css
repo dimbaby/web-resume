@@ -1,15 +1,25 @@
 .home-page {
   display: grid;
   grid-template-columns: 212px minmax(0,1fr);
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
+/* 桌面 WebView 不一定允许根文档滚动，工作区和导航各自滚动。 */
+.home-page > .archive {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+.home-page:has(.modal-backdrop) > .archive {
+  overflow-y: hidden;
 }
 .home-sidebar {
   background: white;
   border-right: 1px solid var(--line);
   padding: 24px 16px;
-  position: sticky;
-  top: 0;
-  height: 100dvh;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: auto;
@@ -156,7 +166,7 @@
   .paper-stack .thumbnail-paper { --scale: .3; }
 }
 @media (max-width: 990px) {
-  .home-page { display: block; }
+  .home-page { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
   .home-sidebar { position: static; flex-direction: row; height: auto; padding: 10px 18px; gap: 18px; }
   .home-sidebar .brand { font-size: 18px; }
   .home-sidebar nav { display: flex; margin: 0; }

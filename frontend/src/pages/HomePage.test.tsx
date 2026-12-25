@@ -13,6 +13,29 @@ function openLibrary() {
 }
 
 describe("版本库", () => {
+  it("recovers stalled archive scrolling without doubling a native scroll or intercepting zoom", async () => {
+    vi.mocked(api.list).mockResolvedValue([]);
+    vi.mocked(api.trash).mockResolvedValue([]);
+    openLibrary();
+    await screen.findByText("导入第一份简历");
+    const archive = screen.getByRole("region", { name: "全部简历" });
+    Object.defineProperties(archive, { scrollHeight: { value: 2400 }, clientHeight: { value: 500 } });
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    fireEvent.wheel(archive, { deltaY: 100 });
+    await nextFrame();
+    expect(archive.scrollTop).toBe(100);
+    fireEvent.wheel(archive, { deltaY: 60 });
+    archive.scrollTop = 160;
+    await nextFrame();
+    expect(archive.scrollTop).toBe(160);
+    fireEvent.wheel(archive, { deltaY: 80, ctrlKey: true });
+    await nextFrame();
+    expect(archive.scrollTop).toBe(160);
+    fireEvent.wheel(archive, { deltaY: -4, deltaMode: 1 });
+    await nextFrame();
+    expect(archive.scrollTop).toBe(96);
+  });
+
   it("opens the empty state without requesting a preview", async () => {
     vi.mocked(api.list).mockResolvedValue([]);
     vi.mocked(api.trash).mockResolvedValue([]);

@@ -41,7 +41,43 @@ export function HomePage() {
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const restoreRef = useRef<HTMLInputElement>(null);
+  const homeRef = useRef<HTMLElement>(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const home = homeRef.current;
+    if (!home) return;
+    // 切换编辑页并调整窗口后，部分内嵌浏览器会收到 wheel 却没有滚动。
+    // 优先原生滚动；仅在连续两帧位置不变时补偿，不拦截捏合、横向手势或弹窗。
+    let frame = 0;
+    let pending = 0;
+    function wheel(event: WheelEvent) {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented ||
+          !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY) ||
+          !(event.target instanceof Element) || event.target.closest(".modal-backdrop")) return;
+      const archive = event.target.closest<HTMLElement>(".archive");
+      if (!archive || home?.querySelector(".modal-backdrop")) return;
+      const top = archive.scrollTop;
+      if (event.deltaY < 0 ? top <= 0 : top + archive.clientHeight >= archive.scrollHeight) return;
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? archive.clientHeight : 1;
+      pending += event.deltaY * unit;
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          if (archive.isConnected && archive.scrollTop === top && !home?.querySelector(".modal-backdrop")) {
+            archive.scrollTop += pending;
+          }
+          pending = frame = 0;
+        });
+      });
+    }
+    // 必须在浏览器合成滚动前读取 scrollTop，否则正常滚动也会被补偿一次。
+    home.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      home.removeEventListener("wheel", wheel);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
 
   async function refreshLibrary(showLoading = false) {
     if (showLoading) setLoading(true);
@@ -186,7 +222,7 @@ export function HomePage() {
   }
 
   return (
-    <main className="home-page">
+    <main className="home-page" ref={homeRef}>
       <aside className="home-sidebar">
         <Brand />
         <nav aria-label="工作空间">
@@ -224,7 +260,8 @@ export function HomePage() {
         void refreshLibrary(true);
       }} />}
       {materials ? <MaterialsPanel key={restoreEpoch} onCreate={setCreating} message={error || notice} /> :
-      <section className="archive">
+      <section className="archive" key={deleted ? "trash" : "resumes"} tabIndex={0}
+        aria-label={deleted ? "回收站列表" : "全部简历"}>
         <header className="archive-heading">
           <h1>{deleted ? "回收站" : "我的简历"}</h1>
           <span className="count-pill">{library.length}</span>
