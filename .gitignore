@@ -23,5 +23,6 @@ data/
 *.app/
 *.scpt
 /.mac-build/
+/.win-build/
 /release/
 *.dmg

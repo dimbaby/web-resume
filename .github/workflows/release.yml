@@ -1,0 +1,83 @@
+name: Desktop packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+      - name: Check release version
+        if: github.event_name == 'push'
+        run: node -e "if ('v' + require('./package.json').version !== process.env.GITHUB_REF_NAME) process.exit(1)"
+      - name: Install dependencies
+        run: |
+          python -m pip install -r backend/requirements.txt
+          npm ci
+          npm --prefix frontend ci
+      - name: Test
+        run: |
+          python -m pytest backend/tests -q
+          npm --prefix frontend test
+      - name: Build and verify DMG
+        if: runner.os == 'macOS'
+        run: |
+          uv venv --python 3.12 --managed-python .mac-build/venv
+          uv pip install --python .mac-build/venv/bin/python -r backend/requirements.txt pyinstaller==6.16.0 "setuptools<81"
+          npx --yes playwright@1.61.1 install chromium --only-shell
+          npm run package:mac
+      - name: Build and verify Windows installer
+        if: runner.os == 'Windows'
+        run: npm run package:windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            release/*.dmg
+            release/*-Setup.exe
+
+  draft:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: packages
+      - name: Prepare draft for manual review
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mac="Web-Resume-$version-macOS-arm64.dmg"
+          win="Web-Resume-$version-Windows-x64-Setup.exe"
+          sha256sum "$mac" "$win" > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes \
+            --title "Web Resume $GITHUB_REF_NAME" "$mac" "$win" SHA256SUMS.txt

@@ -4,16 +4,17 @@ from zipfile import ZipFile
 
 import pytest
 
-from backend.app import backup, db, settings
+from backend.app import backup, db, location as paths, settings
 from macos import runtime
 
 
 def test_desktop_cli_never_guesses_or_creates_a_missing_library(monkeypatch, tmp_path):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "AppData/Local"))
     monkeypatch.delenv("RESUME_DATA_DIR", raising=False)
     with pytest.raises(RuntimeError, match="请先打开"):
         runtime.data_directory()
-    location = tmp_path / "Library/Application Support/Web Resume/location.txt"
+    location = paths.location_file()
     location.parent.mkdir(parents=True)
     chosen = tmp_path / "原项目 data"
     location.write_text(str(chosen), encoding="utf-8")

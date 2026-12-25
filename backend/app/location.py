@@ -7,6 +7,8 @@ from pathlib import Path
 
 
 def location_file() -> Path:
+    if sys.platform == "win32":
+        return Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData/Local") / "Web Resume/location.txt"
     return Path.home() / "Library/Application Support/Web Resume/location.txt"
 
 
@@ -26,12 +28,12 @@ def data_directory(default: Path | None = None) -> Path:
     override = os.getenv("RESUME_DATA_DIR")
     if override:
         return Path(override).expanduser().resolve()
-    if default is not None and sys.platform != "darwin":
+    if default is not None and sys.platform not in ("darwin", "win32"):
         return default.resolve()
     return selected_directory(default)
 
 
 def tracks_selection() -> bool:
-    return sys.platform == "darwin" and (
+    return sys.platform in ("darwin", "win32") and (
         not os.getenv("RESUME_DATA_DIR") or os.getenv("WEBRESUME_SHARED") == "1"
     )

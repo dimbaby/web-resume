@@ -1,4 +1,4 @@
-"""Private desktop worker and the standalone macOS CLI. Never use bundle-local data."""
+"""Private desktop worker and standalone CLI for both installers."""
 from __future__ import annotations
 
 import asyncio
@@ -68,8 +68,20 @@ async def serve():
                 raise RuntimeError("本地服务启动失败。")
             await asyncio.sleep(.02)
         print(json.dumps({"origin": origin, "token": token}), flush=True)
-        # The pipe is owned by the Mac window, even when its process crashes.
+        # Closing the parent pipe ends the worker even when its window crashes.
         loop = asyncio.get_running_loop()
+        if sys.platform == "win32":
+            # ProactorEventLoop supports Playwright subprocesses, not add_reader.
+            import threading
+            def monitor():
+                try:
+                    os.read(sys.stdin.fileno(), 1)
+                finally:
+                    if not loop.is_closed():
+                        loop.call_soon_threadsafe(setattr, server, "should_exit", True)
+            threading.Thread(target=monitor, daemon=True).start()
+            await task
+            return
         def stop():
             loop.remove_reader(sys.stdin)
             server.should_exit = True
@@ -104,6 +116,8 @@ def main():
     if getattr(sys, "frozen", False):
         resources = Path(sys.executable).resolve().parents[1]
         os.environ["CHROME_PATH"] = str(resources / "chromium/chrome-headless-shell")
+    elif sys.platform == "win32":
+        os.environ["CHROME_PATH"] = str(Path(__file__).resolve().parent / "chromium/chrome-headless-shell.exe")
     if command == "--workspace":
         from backend.app import workspace
         if len(sys.argv) != 4 or sys.argv[2] not in ("migrate", "switch"):

@@ -1,9 +1,10 @@
 {
   "name": "web-resume",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "scripts": {
     "package:mac": ".mac-build/venv/bin/python macos/build.py",
+    "package:windows": "python windows/build.py",
     "dev": "node ./bin/webresume.mjs --dev --no-open",
     "dev:open": "node ./bin/webresume.mjs --dev",
     "build": "npm --prefix frontend run build",

@@ -4,7 +4,9 @@
 
 **macOS 桌面版**：首次打开 App 选好资料库后，在「Web Resume → 复制内置 CLI 路径」获取可执行文件路径，替换下文的 `webresume` 即可。支持 `resume`、`library`、`--backup` 和 `--data-dir`。[桌面版命令示例](macos.md#本机-agent-和-cli)。
 
-安装项目依赖后，可在项目根目录使用 `node bin/webresume.mjs` 代替下文中的 `webresume`，或先[配置全局命令](../README.md#日常启动)。不需要先打开网页或占用 8000 端口。macOS v1.1 的两种 CLI 自动跟随桌面版选定的资料库；若显式设置 `RESUME_DATA_DIR` 则优先使用该目录。写入前可用 `webresume --version` 和 `webresume --data-dir` 核对。切换资料库后请重新获取 ID 和 revision。
+**Windows 桌面版**：在「设置 → 命令行」复制内置 CLI 路径。PowerShell 使用 `& "完整路径\webresume.cmd" --data-dir` 调用。[Windows 使用示例](windows.md)。
+
+安装项目依赖后，可在项目根目录使用 `node bin/webresume.mjs` 代替下文中的 `webresume`，或先[配置全局命令](../README.md#日常启动)。不需要先打开网页或占用 8000 端口。从 macOS v1.1、Windows v1.2 起，两种 CLI 自动跟随桌面版选定的资料库；若显式设置 `RESUME_DATA_DIR` 则优先使用该目录。写入前可用 `webresume --version` 和 `webresume --data-dir` 核对。切换资料库后请重新获取 ID 和 revision。
 
 ## 先读取，再新建或复制
 

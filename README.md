@@ -45,7 +45,14 @@
 
 ## 快速开始
 
-**Apple Silicon Mac**：已有 DMG 时，把 **Web Resume** 拖入「应用程序」，双击启动。无需终端、Python、Node 或单独安装 Chrome。命令行老用户首次启动请选择 **使用已有资料库**，保留原项目的 `data/`。详见 [macOS 桌面版](docs/macos.md)。
+**桌面版**：从 [GitHub Releases](https://github.com/dimbaby/web-resume/releases) 选择对应平台的安装包。若尚无公开安装包，可按下方说明从源码运行。
+
+| 平台 | 安装与启动 |
+| --- | --- |
+| [macOS · Apple Silicon](docs/macos.md) | 打开 `macOS-arm64.dmg`，将 **Web Resume** 拖入「应用程序」。 |
+| [Windows · x64 测试版](docs/windows.md) | 运行 `Windows-x64-Setup.exe`，安装后从开始菜单打开。需要 WebView2 运行时。 |
+
+两种安装包都内置本地服务、CLI 和 PDF 导出组件。**已有简历？** 首次打开请选择原项目中包含 `resumes.sqlite3` 的 `data/` 文件夹，保留原目录，不必再导入一次。
 
 **从源码运行**：准备 Git、Python（建议 3.11）、Node.js（建议 22，含 npm）和 Google Chrome（用于导出 PDF）。在希望存放项目的目录打开终端，按系统选择一组命令。安装后，程序位于该目录下的 `web-resume` 文件夹。
 
@@ -112,7 +119,7 @@ webresume --help
 
 ## 更新
 
-**macOS 桌面版**：备份后退出 App，再从新版 DMG 替换「应用程序」里的 Web Resume。资料库在 App 外，沿用原路径。`webresume --update` 只更新源码版。
+**桌面版**：从 v1.2 起可在 **设置 → 关于与更新 → 检查更新** 查看正式版本。仅点击检查时访问 GitHub，不上传简历。备份后退出 App，Mac 用新版 DMG 替换「应用程序」中的 Web Resume，Windows 运行新版安装包。资料库仍在原路径。`webresume --update` 只更新源码版。
 
 通过 Git 克隆安装的用户无需重装。等编辑页显示「已保存」，在项目目录运行：
 
@@ -143,6 +150,8 @@ macOS 从 v1.1 起，App、内置 CLI 和新版源码 CLI 共用选定的资料�
 | `npm test` | 运行前后端测试 |
 
 [GitHub Actions](https://github.com/dimbaby/web-resume/actions/workflows/ci.yml) 在 Ubuntu、macOS 和 Windows 上运行测试、前端构建和命令行入口检查。测试使用虚构数据。
+
+桌面安装包构建、校验与发布步骤见[发布指南](docs/releases.md)。
 
 ## 许可证
 

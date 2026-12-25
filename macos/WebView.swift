@@ -9,6 +9,12 @@ extension Desktop: WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate {
             decisionHandler(.download)
         } else if url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port {
             decisionHandler(.allow)
+        } else if action.navigationType == .linkActivated, action.sourceFrame.isMainFrame,
+                  url.scheme == "https", url.host == "github.com", url.port == nil,
+                  url.user == nil, url.password == nil,
+                  url.path == "/dimbaby/web-resume/releases" || url.path.hasPrefix("/dimbaby/web-resume/releases/") {
+            decisionHandler(.cancel)
+            NSWorkspace.shared.open(url)
         } else {
             decisionHandler(.cancel)
         }

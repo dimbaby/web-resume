@@ -4,7 +4,7 @@ import { api, type WorkspaceSettings } from "../api";
 import { SettingsDialog } from "./SettingsDialog";
 
 vi.mock("../api", () => ({ api: {
-  settings: vi.fn(), automatic: vi.fn(), snapshot: vi.fn(), restoreSnapshot: vi.fn(),
+  settings: vi.fn(), updates: vi.fn(), automatic: vi.fn(), snapshot: vi.fn(), restoreSnapshot: vi.fn(),
 } }));
 const info: WorkspaceSettings = {
   version: "1.1.0", shared: true, standard: false, path: "/sample/本地 data", automatic: true,
@@ -20,6 +20,28 @@ function open(settings = info) {
   render(<SettingsDialog {...props} />);
   return props;
 }
+
+it("checks only on demand and shows a matching installer without starting it", async () => {
+  const events = open({ ...info, platform: "Windows-x64" });
+  await screen.findByText(info.path);
+  fireEvent.click(screen.getByText("关于与更新", { selector: "button" }));
+  expect(api.updates).not.toHaveBeenCalled();
+  vi.mocked(api.updates).mockResolvedValue({ latest: "1.3.0", newer: true, page: "/release", download: "/installer" });
+  screen.getByText("检查更新").focus();
+  fireEvent.click(screen.getByText("检查更新"));
+  // Simulate browsers that blur the disabled button while a check is pending.
+  screen.getByRole("dialog").focus();
+  screen.getByRole("dialog").blur();
+  expect(await screen.findByText("发现新版本 v1.3.0")).toBeInTheDocument();
+  expect(screen.getByRole("dialog")).toHaveFocus();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(events.onClose).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("link", { name: "下载 Windows 安装包" })).toHaveAttribute("href", "/installer");
+  vi.mocked(api.updates).mockRejectedValue(new Error("当前离线"));
+  fireEvent.click(screen.getByText("检查更新"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("当前离线");
+  expect(screen.queryByText("下载 Windows 安装包")).toBeNull();
+});
 
 it("keeps the ordinary browser away from desktop controls", async () => {
   open();

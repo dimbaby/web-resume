@@ -47,7 +47,8 @@
 .settings-dialog hr { border: none; border-top: 1px solid var(--line); margin: 21px 0; }
 .settings-buttons, .settings-pane footer { justify-content: flex-start; flex-wrap: wrap; }
 .settings-buttons { margin: 6px 0 14px; }
-.settings-buttons button { min-height: 36px; font-size: 13px; padding: 0 14px; }
+.settings-buttons :is(button, .primary-button) { min-height: 36px; font-size: 13px; padding: 0 14px; text-decoration: none; }
+.settings-buttons a:not(.primary-button) { color: var(--accent); font-size: 13px; text-underline-offset: 3px; }
 .settings-dialog [role=switch] { background: var(--muted); width: 38px; height: 22px; border-radius: 22px; padding: 3px; }
 .settings-dialog [role=switch] span { display: block; background: white; width: 16px; height: 16px; border-radius: 50%; }
 .settings-dialog [role=switch][aria-checked=true] { background: var(--primary); }
@@ -64,4 +65,7 @@
   .settings-dialog nav { margin: 0; display: flex; justify-content: space-around; }
   .settings-dialog nav button { padding: 9px; gap: 4px; font-size: 12px; }
   .settings-body, .settings-pane > header { padding: 14px; }
+}
+@media (max-width: 490px) {
+  .settings-dialog nav { display: grid; grid-template-columns: 1fr 1fr; }
 }

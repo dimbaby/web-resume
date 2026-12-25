@@ -38,7 +38,7 @@ def brand_icon(path):
     draw.polygon([(566, 221), (566, 394), (739, 394)], fill="#AAC4E2")
     for y, end in [(476, 557), (564, 667), (652, 600)]:
         draw.rounded_rectangle((358, y, end, y + 35), radius=17, fill="#263F60")
-    icon.save(path, format="ICNS")
+    icon.save(path)
 
 
 def notices(resources):
@@ -51,6 +51,10 @@ def notices(resources):
                 source = dist.locate_file(entry)
                 if source.is_file():
                     shutil.copyfile(source, dest / (dist.name + "-" + source.name))
+    frontend_notices(dest)
+
+
+def frontend_notices(dest):
     frontend = ROOT / "frontend"
     packages = json.loads((frontend / "package-lock.json").read_text())["packages"]
     for name, info in packages.items():

@@ -12,8 +12,9 @@ export type Snapshot = {
 };
 export type WorkspaceSettings = {
   path: string; automatic: boolean; shared: boolean; standard: boolean; resumes: number; materials: number;
-  version: string; history: Snapshot[];
+  version: string; history: Snapshot[]; platform?: "macOS-arm64" | "Windows-x64" | "source";
 };
+export type ReleaseInfo = { latest: string | null; newer: boolean; page: string; download: string | null };
 
 export class ApiError extends Error {
   status: number;
@@ -65,6 +66,7 @@ export async function downloadExchange(url: string, filename: string) {
 const settingsHeaders = { "X-Web-Resume": "settings" };
 export const api = {
   settings: () => request<WorkspaceSettings>("/api/settings"),
+  updates: () => request<ReleaseInfo>("/api/settings/updates", { headers: settingsHeaders, cache: "no-store" }),
   automatic: (enabled: boolean) => request<WorkspaceSettings>("/api/settings/automatic?enabled=" + enabled,
     { method: "PUT", headers: settingsHeaders }),
   snapshot: () => request<WorkspaceSettings>("/api/settings/snapshot", { method: "POST", headers: settingsHeaders }),

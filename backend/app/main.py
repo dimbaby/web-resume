@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
-from . import backup, db, workspace
+from . import backup, db, updates, workspace
 from .exporter import export_pdf
 from .language import ResumeLanguage
 from .exchange import Exchange, Format, clone_sections, decode, group_entries
@@ -56,7 +56,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Web Resume API", version="1.1.0", lifespan=lifespan)
+app = FastAPI(title="Web Resume API", version="1.2.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
@@ -89,7 +89,17 @@ async def coordinate_writes(request: Request, call_next):
 
 @app.get("/api/settings")
 def get_settings():
-    return {**workspace.info(db.DB_PATH.parent), "version": app.version}
+    return {**workspace.info(db.DB_PATH.parent), "version": app.version, "platform": updates.platform_id()}
+
+
+@app.get("/api/settings/updates")
+async def check_for_update(request: Request):
+    if request.headers.get("x-web-resume") != "settings":
+        raise HTTPException(403, "请从设置中检查更新。")
+    try:
+        return await updates.latest(app.version)
+    except updates.UpdateError as error:
+        raise HTTPException(502, str(error)) from error
 
 
 @app.put("/api/settings/automatic")

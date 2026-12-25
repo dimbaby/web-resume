@@ -7,7 +7,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 
@@ -18,12 +18,14 @@ const npmCommand = isWindows ? "npm.cmd" : "npm";
 const prodUrl = "http://127.0.0.1:8000";
 const devUrl = "http://127.0.0.1:5173";
 const healthUrl = "http://127.0.0.1:8000/api/health";
-const location = join(homedir(), "Library", "Application Support", "Web Resume", "location.txt");
+const support = isWindows ? process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local")
+  : join(homedir(), "Library", "Application Support");
+const location = join(support, "Web Resume", "location.txt");
 function dataDirectory() {
   if (process.env.RESUME_DATA_DIR) return resolve(process.env.RESUME_DATA_DIR);
-  if (process.platform !== "darwin" || !existsSync(location)) return join(projectDir, "data");
+  if ((!isWindows && process.platform !== "darwin") || !existsSync(location)) return join(projectDir, "data");
   const path = readFileSync(location, "utf8").replace(/[\r\n]+$/, "");
-  if (!path.startsWith("/") || !existsSync(join(path, "resumes.sqlite3"))) {
+  if (!isAbsolute(path) || !existsSync(join(path, "resumes.sqlite3"))) {
     throw new Error("找不到已选资料库，请打开 Web Resume 重新选择目录。");
   }
   return path;
