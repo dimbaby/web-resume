@@ -24,6 +24,14 @@ function panel() {
 afterEach(() => document.body.replaceChildren());
 
 describe("toggleInPlace", () => {
+  it("anchors the last material in the workspace rather than scrolling the document", () => {
+    const { host, button, resize } = panel();
+    host.className = "archive material-archive";
+    toggleInPlace(button, () => resize(810));
+    expect(host.scrollTop).toBe(800);
+    expect(host.scrollHeight).toBe(1400);
+  });
+
   it("keeps the last heading fixed, then releases temporary space on scroll or re-open", () => {
     const { host, button, resize } = panel();
     toggleInPlace(button, () => resize(1000));
