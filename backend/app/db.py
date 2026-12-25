@@ -5,6 +5,7 @@ import json
 import sqlite3
 import time
 import unicodedata
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -718,7 +719,9 @@ def validate_backup(path: Path) -> None:
     if not candidate.is_file():
         raise InvalidBackupError("备份文件不存在。")
     try:
-        with sqlite3.connect(candidate) as connection:
+        # SQLite's transaction context does not close the handle. On Windows
+        # even a reader prevents publishing the validated snapshot by rename.
+        with closing(sqlite3.connect(candidate)) as connection:
             connection.row_factory = sqlite3.Row
             check = connection.execute("PRAGMA quick_check").fetchone()
             if check is None or check[0] != "ok":
@@ -810,7 +813,7 @@ def snapshot_existing_database(destination: Path | None = None) -> Path:
         raise ValueError("备份目标不能是正在使用的数据库。")
     if target.exists():
         raise FileExistsError(f"备份文件已存在：{target}")
-    with connect() as source, sqlite3.connect(target) as destination_connection:
+    with closing(connect()) as source, closing(sqlite3.connect(target)) as destination_connection:
         source.backup(destination_connection)
     validate_backup(target)
     return target
@@ -858,13 +861,13 @@ def restore_database(source_path: Path) -> Path:
         / f"pre-restore-{timestamp}-{uuid4().hex[:8]}.sqlite3"
     )
     try:
-        with sqlite3.connect(source_path) as source, connect() as destination:
+        with closing(sqlite3.connect(source_path)) as source, connect() as destination:
             source.backup(destination)
         init_db()
         validate_backup(DB_PATH)
         bump_all_revisions(previous_max_revision + 1)
     except Exception:
-        with sqlite3.connect(safety_backup) as source, connect() as destination:
+        with closing(sqlite3.connect(safety_backup)) as source, connect() as destination:
             source.backup(destination)
         init_db()
         bump_all_revisions(previous_max_revision + 1)

@@ -13,10 +13,10 @@
 
 ## 命令行与升级
 
-「设置 → 命令行 → 复制内置 CLI 路径」可获取当前版本的命令。以下是 v1.2.0 的 PowerShell 示例：
+「设置 → 命令行 → 复制内置 CLI 路径」可获取当前版本的命令。以下是 v1.2.1 的 PowerShell 示例：
 
 ```powershell
-$wr = "$env:LOCALAPPDATA\Programs\Web Resume\1.2.0\webresume.cmd"
+$wr = "$env:LOCALAPPDATA\Programs\Web Resume\1.2.1\webresume.cmd"
 & $wr --data-dir
 & $wr resume list --json
 & $wr library list --json

@@ -56,7 +56,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Web Resume API", version="1.2.0", lifespan=lifespan)
+app = FastAPI(title="Web Resume API", version="1.2.1", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],

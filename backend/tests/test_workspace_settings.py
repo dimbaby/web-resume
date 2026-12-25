@@ -96,6 +96,24 @@ def test_manual_history_and_broken_zip(shared):
     assert db.get_resume(doc["id"]).revision == 0
 
 
+def test_snapshot_releases_handles_before_rename(shared, tmp_path, monkeypatch):
+    # Retain references so this fails on every platform if close relies on GC.
+    original = sqlite3.connect
+    connections = []
+
+    def track(*args, **kwargs):
+        handle = original(*args, **kwargs)
+        connections.append(handle)
+        return handle
+
+    monkeypatch.setattr(sqlite3, "connect", track)
+    db.snapshot_existing_database(tmp_path / "snapshot.partial")
+    assert connections
+    for handle in connections:
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            handle.execute("SELECT 1")
+
+
 def test_move_keeps_original_and_blocks_old_server(shared, tmp_path):
     client, root, doc = shared
     (root / "exports" / "saved.pdf").write_bytes(b"saved pdf")

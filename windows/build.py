@@ -117,7 +117,7 @@ def main():
     setup = work / "Setup.exe"
     compile_exe(work, setup, ["Microsoft.CSharp.dll", "System.IO.Compression.dll",
                 "System.IO.Compression.FileSystem.dll"], "Setup.cs", payload=payload)
-    run(sys.executable, WIN / "verify.py", setup)
+    run(sys.executable, "-X", "utf8", WIN / "verify.py", setup)
     RELEASE.mkdir(exist_ok=True)
     name = f"Web-Resume-{VERSION}-Windows-x64-Setup"
     target = RELEASE / (name + ".exe")
