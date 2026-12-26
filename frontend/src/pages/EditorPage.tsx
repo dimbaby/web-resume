@@ -689,11 +689,14 @@ export function EditorPage() {
 
   async function resolveDraft(action: "reload" | "copy", title?: string) {
     const draft = documentRef.current;
-    if (!draft || recoveringRef.current || savePromiseRef.current || blockingOperationRef.current) return;
+    if (!draft || recoveringRef.current || savePromiseRef.current || blockingOperationRef.current) {
+      if (action === "copy") throw new Error("保存尚未完成，请稍后再试。");
+      return;
+    }
     if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
     recoveringRef.current = true;
     setRecovering(true);
-    setRecovery(null);
+    if (action === "reload") setRecovery(null);
     setOperationError("");
     try {
       const result = action === "copy"
@@ -706,6 +709,7 @@ export function EditorPage() {
       setSaveState("saved");
       if (action === "copy") {
         newCopyRef.current = result;
+        setRecovery(null);
         recoveringRef.current = false;
         navigate("/edit/" + result.id, { replace: true });
       } else {
@@ -713,11 +717,13 @@ export function EditorPage() {
         selectSection(result.sections.some(s => s.id === activeId) ? activeId : null);
       }
     } catch (reason) {
-      if (action === "reload" && reason instanceof ApiError && reason.status === 404) {
+      if (action === "copy") {
+        throw new Error("另存失败，本页内容未丢失。" + operationMessage(reason, "请稍后再试。"));
+      }
+      if (reason instanceof ApiError && reason.status === 404) {
         handleError(reason, "找不到原版本");
       } else {
-        setOperationError((action === "copy" ? "另存失败" : "载入失败") +
-          "，本页内容未丢失。" + operationMessage(reason, "请稍后再试。"));
+        setOperationError("载入失败，本页内容未丢失。" + operationMessage(reason, "请稍后再试。"));
       }
     } finally {
       recoveringRef.current = false;
@@ -733,9 +739,15 @@ export function EditorPage() {
       const copy = await api.duplicate(saved.id, title, saved.revision);
       if (!mountedRef.current || documentRef.current?.id !== saved.id) return;
       newCopyRef.current = copy;
+      setCopyDialogOpen(false);
       navigate(`/edit/${copy.id}`);
     } catch (reason) {
-      handleError(reason, "复制失败");
+      if (problemRef.current || (reason instanceof ApiError && [404, 409].includes(reason.status))) {
+        setCopyDialogOpen(false);
+        handleError(reason, "复制失败");
+        return;
+      }
+      throw reason;
     }
   }
 
@@ -872,7 +884,7 @@ export function EditorPage() {
       {recovery === "copy" && <NameDialog title="保留本页修改"
         message="将当前内容、照片和排版存入独立版本，不修改原版本或素材库。"
         initialValue={document.title + " - 本地修改"} confirmLabel="确认另存"
-        onCancel={() => setRecovery(null)} onConfirm={title => void resolveDraft("copy", title)} />}
+        onCancel={() => setRecovery(null)} onConfirm={title => resolveDraft("copy", title)} />}
       {recovery === "download" && <ConfirmDialog title="下载本页草稿？"
         message="JSON 文件包含简历正文、排版、姓名和联系方式，不含照片。请妥善保管，之后可从首页重新导入。"
         confirmLabel="下载 JSON 草稿" destructive={false} onCancel={() => setRecovery(null)}
@@ -941,10 +953,7 @@ export function EditorPage() {
             .slice(0, 10)}`}
           confirmLabel="创建复制版本"
           onCancel={() => setCopyDialogOpen(false)}
-          onConfirm={(title) => {
-            setCopyDialogOpen(false);
-            void duplicate(title);
-          }}
+          onConfirm={duplicate}
         />
       )}
       {libraryTarget && (

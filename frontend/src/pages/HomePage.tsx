@@ -11,7 +11,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { Brand } from "../components/Brand";
 import { ResumeThumbnail } from "../components/ResumeThumbnail";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -163,9 +163,14 @@ export function HomePage() {
             : value,
         ).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)),
       );
+      setRenameTarget(null);
       setError("");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "重命名失败");
+      if (reason instanceof ApiError && (reason.status === 409 || reason.status === 404)) {
+        void refreshLibrary();
+        throw new Error("原版本已变更或移除，未覆盖。请复制要保留的名称，取消后重新选择版本。");
+      }
+      throw reason;
     }
   }
 
@@ -462,12 +467,9 @@ export function HomePage() {
           message="建议写明公司、岗位或用途，方便以后快速找到这份版本。"
           initialValue={renameTarget.title}
           confirmLabel="保存名称"
+          maxLength={120}
           onCancel={() => setRenameTarget(null)}
-          onConfirm={(title) => {
-            const target = renameTarget;
-            setRenameTarget(null);
-            void renameResume(target, title);
-          }}
+          onConfirm={title => renameResume(renameTarget, title)}
         />
       )}
       {deleteTarget && (

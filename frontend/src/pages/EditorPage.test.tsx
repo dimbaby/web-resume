@@ -226,6 +226,33 @@ describe("EditorPage reliability", () => {
     expect(apiMock.save).not.toHaveBeenCalled();
   });
 
+  it("submits a single copy, preserving the name on connection failure", async () => {
+    const copy = deferred<ResumeDocument>();
+    const router = renderEditor();
+    apiMock.duplicate.mockReturnValueOnce(copy.promise)
+      .mockResolvedValueOnce({ ...cloneDocument(), title: "新岗位", id: "copy" });
+    fireEvent.click(await screen.findByText("复制岗位版"));
+    const form = screen.getByRole("dialog");
+    const name = within(form).getByLabelText("版本名称");
+    fireEvent.change(name, { target: { value: "新岗位" } });
+    const submit = within(form).getByText("创建复制版本");
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    expect(submit).toBeDisabled();
+    expect(name).toBeDisabled();
+    fireEvent.keyDown(form, { key: "Escape" });
+    await act(async () => { await router.navigate(-1); });
+    expect(form).toBeVisible();
+    expect(apiMock.duplicate).toHaveBeenCalledOnce();
+    await act(async () => copy.reject(new Error("连接失败")));
+    expect(within(form).getByRole("alert")).toHaveTextContent("连接失败");
+    expect(name).toHaveValue("新岗位");
+    fireEvent.click(submit);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/edit/copy"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(apiMock.duplicate).toHaveBeenCalledTimes(2);
+  });
+
   it("serializes rapid saves and carries the returned revision forward", async () => {
     vi.useFakeTimers();
     const firstSave = deferred<ResumeDocument>();
@@ -465,6 +492,8 @@ describe("EditorPage reliability", () => {
     fireEvent.click(screen.getByText("确认另存"));
     expect(await screen.findByText(/另存失败/)).toHaveTextContent("存储空间不足");
     expect(title).toHaveValue("本地未保存");
+    expect(within(screen.getByRole("dialog")).getByLabelText("版本名称")).toHaveValue("本地未保存 - 本地修改");
+    fireEvent.click(screen.getByText("取消"));
     fireEvent.click(screen.getByText("放弃并返回"));
     expect(screen.queryByText("版本库首页")).toBeNull();
     fireEvent.click(screen.getByText("放弃修改并返回"));

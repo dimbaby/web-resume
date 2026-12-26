@@ -1,11 +1,11 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { api } from "../api";
 import { ArchiveNavigation, HomePage } from "./HomePage";
 
-vi.mock("../api", () => ({ api: {
-  list: vi.fn(), trash: vi.fn(), get: vi.fn(), restoreBackup: vi.fn(), backup: vi.fn(),
+vi.mock("../api", () => ({ ApiError: class extends Error {}, api: {
+  list: vi.fn(), trash: vi.fn(), get: vi.fn(), restoreBackup: vi.fn(), backup: vi.fn(), rename: vi.fn(),
 } }));
 
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
@@ -76,6 +76,30 @@ describe("版本库", () => {
     id: "1", title: "岗位版", language: "zh" as const, updated_at: "2026-06-01T00:00:00Z",
     created_at: "2026-05-01T00:00:00Z", source_filename: "个人简历.md", revision: 1, section_count: 2,
   };
+
+  it("retains a rejected name and retries without reopening the dialog", async () => {
+    vi.mocked(api.list).mockResolvedValue([doc]);
+    vi.mocked(api.trash).mockResolvedValue([]);
+    vi.mocked(api.get).mockRejectedValue(new Error("无预览"));
+    vi.mocked(api.rename).mockRejectedValueOnce(new TypeError("failed to fetch"))
+      .mockResolvedValueOnce({ ...doc, title: "新版本", revision: 2 } as unknown as Awaited<ReturnType<typeof api.rename>>);
+    openLibrary();
+    fireEvent.click(await screen.findByRole("button", { name: "重命名 岗位版" }));
+    const modal = within(screen.getByRole("dialog"));
+    const input = modal.getByLabelText("版本名称");
+    fireEvent.change(input, { target: { value: "字".repeat(121) } });
+    fireEvent.click(modal.getByText("保存名称"));
+    expect(modal.getByRole("alert")).toHaveTextContent("120");
+    expect(api.rename).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "新版本" } });
+    fireEvent.click(modal.getByText("保存名称"));
+    expect(await modal.findByRole("alert")).toHaveTextContent("无法连接本地服务");
+    expect(input).toHaveValue("新版本");
+    fireEvent.click(modal.getByText("保存名称"));
+    await screen.findByRole("button", { name: "编辑 新版本" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.rename).toHaveBeenLastCalledWith(doc.id, "新版本", 1);
+  });
 
   it("shares the recent thumbnail and reloads only a changed revision on focus", async () => {
     vi.mocked(api.list).mockResolvedValueOnce([doc]).mockResolvedValueOnce([{ ...doc }])
