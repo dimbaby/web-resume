@@ -14,7 +14,8 @@
     "update": "node ./bin/webresume.mjs --update",
     "backup": "node ./bin/webresume.mjs --backup",
     "restore": "node ./bin/webresume.mjs --restore",
-    "test": "node ./bin/webresume.mjs --test"
+    "test": "node ./bin/webresume.mjs --test",
+    "test:browser": "node ./bin/webresume.mjs --test-browser"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"

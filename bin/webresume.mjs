@@ -45,6 +45,7 @@ function usage() {
   webresume --data-dir   显示当前资料库的绝对路径
   webresume --restore 路径  从指定备份恢复数据
   webresume --test       运行后端和前端测试
+  webresume --test-browser  构建前端并在隔离资料库中验证浏览器、CLI 和 PDF
   webresume --status     查看当前服务状态
   webresume --stop       停止当前本地服务
   webresume library --help  搜索、维护、导入导出本地素材
@@ -419,7 +420,7 @@ async function main() {
   const noOpen = args.includes("--no-open");
   const shouldOpen = args.includes("--open");
   if (process.env.RESUME_DATA_DIR) process.env.RESUME_DATA_DIR = resolve(process.env.RESUME_DATA_DIR);
-  if (!["--help", "-h", "help", "--test", "test", "--version"].includes(command)) {
+  if (!["--help", "-h", "help", "--test", "test", "--test-browser", "--version"].includes(command)) {
     pidPath = join(dataDirectory(), "webresume.pid");
   }
 
@@ -460,6 +461,11 @@ async function main() {
     case "--test":
     case "test":
       await runTests();
+      break;
+    case "--test-browser":
+      ensureProject();
+      await run(npmCommand, ["run", "build"]);
+      await run(venvPythonPath(), ["-X", "utf8", "-m", "backend.check_workbench"]);
       break;
     case "--update":
     case "update":
