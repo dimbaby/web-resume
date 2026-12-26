@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Previewer } from "pagedjs";
+import type { Previewer } from "pagedjs";
 import { makePageStylesheet } from "../printLayout";
 import type { ResumeDocument } from "../types";
 import { ResumePreview } from "./ResumePreview";
@@ -9,7 +9,21 @@ type Props = {
   zoom?: number;
   onPageCount?: (count: number) => void;
   onReady?: () => void;
+  onError?: (message: string) => void;
 };
+
+function release(previewer: Previewer) {
+  // Paged.js 在 head 内注入全局样式，并为每页创建 ResizeObserver。
+  // 只释放这一轮创建的资源，不能清空仍在展示的上一版样式。
+  previewer.chunker.removePages();
+  if (previewer.polisher.styleEl) previewer.polisher.destroy();
+}
+
+async function loadStylesheet() {
+  const response = await fetch("/print.css");
+  if (!response.ok) throw new Error("无法加载打印样式");
+  return { [new URL("/print.css", window.location.href).href]: await response.text() };
+}
 
 export async function waitForImages(container: HTMLElement) {
   const images = Array.from(container.querySelectorAll("img"));
@@ -43,18 +57,29 @@ export async function waitForImages(container: HTMLElement) {
   });
 }
 
-export function PagedPreview({ document, zoom = 1, onPageCount, onReady }: Props) {
+export function PagedPreview({ document, zoom = 1, onPageCount, onReady, onError }: Props) {
   const sourceRef = useRef<HTMLDivElement>(null);
   const targetRef = useRef<HTMLDivElement>(null);
-  const runRef = useRef(0);
+  const current = useRef<Previewer | null>(null);
+  const sheet = useRef<Record<string, string> | null>(null);
+  const queue = useRef(Promise.resolve());
   const [rendering, setRendering] = useState(true);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const { id, title, language, sections, appearance, profile } = document;
+
+  useEffect(() => () => {
+    if (current.current) release(current.current);
+    current.current = null;
+  }, []);
 
   useEffect(() => {
-    const run = ++runRef.current;
+    let cancelled = false;
     setRendering(true);
+    setError("");
     onPageCount?.(0);
-    const timer = window.setTimeout(async () => {
-      if (!sourceRef.current || !targetRef.current) return;
+    async function paginate() {
+      if (cancelled) return;
       const stagedTarget = window.document.createElement("div");
       Object.assign(stagedTarget.style, {
         position: "fixed",
@@ -64,31 +89,55 @@ export function PagedPreview({ document, zoom = 1, onPageCount, onReady }: Props
         visibility: "hidden",
         pointerEvents: "none",
       });
-      window.document.body.appendChild(stagedTarget);
+      let pending: Previewer | null = null;
       try {
-        const previewer = new Previewer();
+        const [{ Previewer }, styles] = await Promise.all([
+          import("pagedjs"), sheet.current ?? loadStylesheet(),
+        ]);
+        sheet.current = styles;
+        if (cancelled || !sourceRef.current || !targetRef.current) return;
+        window.document.body.appendChild(stagedTarget);
+        pending = new Previewer();
         const densityStylesheet = {
           [new URL("/resume-density.css", window.location.href).href]:
-            makePageStylesheet(document.appearance),
+            makePageStylesheet(appearance),
         };
-        const flow = await previewer.preview(
+        const flow = await pending.preview(
           sourceRef.current.innerHTML,
-          ["/print.css", densityStylesheet],
+          [styles, densityStylesheet],
           stagedTarget,
         );
-        if (run !== runRef.current) return;
+        if (cancelled) return;
+        if (!flow.total) throw new Error("未生成页面");
+        await waitForImages(stagedTarget);
+        if (cancelled || !targetRef.current) return;
         targetRef.current.replaceChildren(...stagedTarget.childNodes);
-        await waitForImages(targetRef.current);
-        if (run !== runRef.current) return;
+        if (current.current) release(current.current);
+        current.current = pending;
+        pending = null;
         onPageCount?.(flow.total);
         onReady?.();
+      } catch {
+        if (cancelled) return;
+        const message = "排版失败，预览未更新。";
+        setError(message);
+        onError?.(message);
       } finally {
+        if (pending) release(pending);
         stagedTarget.remove();
-        if (run === runRef.current) setRendering(false);
+        if (!cancelled) setRendering(false);
       }
+    }
+    const timer = window.setTimeout(() => {
+      // 同时只允许一次分页，避免不同页边距的样式相互影响。
+      queue.current = queue.current.then(paginate);
     }, 180);
-    return () => window.clearTimeout(timer);
-  }, [document, onPageCount, onReady]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // 自动保存只更新 revision 和时间戳，不需要再排一次。
+  }, [id, title, language, sections, appearance, profile, attempt, onPageCount, onReady, onError]);
 
   return (
     <div
@@ -99,6 +148,11 @@ export function PagedPreview({ document, zoom = 1, onPageCount, onReady }: Props
         <ResumePreview document={document} />
       </div>
       {rendering && <div className="preview-loading">正在重新排版…</div>}
+      {error && <div className="preview-error" role="alert">
+        {error}<button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>
+          重试排版
+        </button>
+      </div>}
       <div className="paged-target" ref={targetRef} />
     </div>
   );

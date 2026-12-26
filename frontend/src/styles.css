@@ -197,6 +197,18 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); box-sh
   z-index: 10;
 }
 
+.preview-error {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: 8px 12px;
+  background: #ffeff2;
+  border-radius: 10px;
+  color: var(--danger);
+  font-size: 13px;
+  text-align: center;
+}
+
 .print-page {
   background: white;
   min-height: 100vh;

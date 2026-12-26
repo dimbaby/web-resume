@@ -3,6 +3,7 @@
 declare global {
   interface Window {
     __RESUME_READY__?: boolean;
+    __RESUME_ERROR__?: string;
   }
 }
 

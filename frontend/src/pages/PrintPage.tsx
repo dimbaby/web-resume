@@ -10,19 +10,33 @@ export function PrintPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let cancelled = false;
     window.__RESUME_READY__ = false;
-    api.get(id).then(setDocument).catch((reason: Error) => setError(reason.message));
+    window.__RESUME_ERROR__ = "";
+    setError("");
+    api.get(id).then((value) => {
+      if (!cancelled) setDocument(value);
+    }).catch((reason: Error) => {
+      if (cancelled) return;
+      window.__RESUME_ERROR__ = reason.message || "读取打印内容失败";
+      setError(window.__RESUME_ERROR__);
+    });
+    return () => { cancelled = true; };
   }, [id]);
 
   const ready = useCallback(() => {
+    window.__RESUME_ERROR__ = "";
     window.__RESUME_READY__ = true;
+  }, []);
+  const failed = useCallback((message: string) => {
+    window.__RESUME_ERROR__ = message;
   }, []);
 
   if (error) return <div className="print-error">{error}</div>;
-  if (!document) return <div className="print-loading">正在准备打印版…</div>;
+  if (!document || document.id !== id) return <div className="print-loading">正在准备打印版…</div>;
   return (
     <main className="print-page">
-      <PagedPreview document={document} onReady={ready} />
+      <PagedPreview document={document} onReady={ready} onError={failed} />
     </main>
   );
 }

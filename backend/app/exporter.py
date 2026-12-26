@@ -37,12 +37,15 @@ async def export_pdf(
                 }])
             await page.goto(
                 f"{origin}/print/{resume_id}?export=1",
-                wait_until="networkidle",
+                wait_until="domcontentloaded",
                 timeout=30_000,
             )
             await page.wait_for_function(
-                "window.__RESUME_READY__ === true", timeout=30_000
+                "window.__RESUME_READY__ === true || !!window.__RESUME_ERROR__", timeout=30_000
             )
+            error = await page.evaluate("window.__RESUME_ERROR__")
+            if error:
+                raise RuntimeError(error)
             await page.evaluate(
                 """
                 async () => {
