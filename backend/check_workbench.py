@@ -164,6 +164,25 @@ def check_restore(page: Page, client: httpx.Client, path: str):
     assert client.put(path, json=doc).status_code == 409
 
 
+def check_separate_import(page: Page, client: httpx.Client, path: str):
+    original = client.get(path).raise_for_status().json()
+    assert original["profile"]["photo_url"] and original["profile"]["email"]
+    materials = client.get("/api/library").raise_for_status().json()
+    page.get_by_label("Markdown 不沿用个人信息和照片").check()
+    page.get_by_label("仅导入为简历，不加入素材库").check()
+    page.locator('input[accept*=".md"]').set_input_files({
+        "name": "guest.md", "mimeType": "text/markdown",
+        "buffer": b"# Guest B\nTel: +44 20 7946 0018\n## Projects\n- Analysis",
+    })
+    page.get_by_text("核对导入结果").wait_for()
+    button(page, "确认并进入编辑").click()
+    button(page, "导出 PDF").wait_for()
+    guest = client.get("/api/resumes/" + page.url.split("/")[-1]).raise_for_status().json()
+    assert guest["profile"] == {"name": "Guest B", "email": "", "phone": "+442079460018", "photo_url": ""}
+    assert client.get("/api/library").raise_for_status().json() == materials
+    assert client.get(path).raise_for_status().json() == original
+
+
 def main():
     with TemporaryDirectory(prefix="webresume-smoke-") as root:
         with service(Path(root).resolve() / "isolated") as (origin, client, chrome), sync_playwright() as pw:
@@ -183,6 +202,8 @@ def main():
                 print("CLI 冲突、草稿下载与独立另存：通过")
                 check_restore(page, client, path)
                 print("完整备份、恢复与过期写入保护：通过")
+                check_separate_import(page, client, path)
+                print("独立导入、个人信息与素材隔离：通过")
                 assert not errors, errors
             finally:
                 browser.close()
