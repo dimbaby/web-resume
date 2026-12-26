@@ -1,14 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, CircleCheck, FileWarning, FileText, ListChecks, UserRound, Trash2 } from "lucide-react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useBlocker, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { Brand } from "../components/Brand";
 import "./import.css";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { ImportSelection, selectedImportSections } from "../components/ImportSelection";
+import { ImportSelection, sectionKey, selectedImportSections } from "../components/ImportSelection";
 import { RESUME_LANGUAGE_OPTIONS } from "../resumeLanguage";
 import type { ResumeDocument } from "../types";
-import { inlineMarkdownSource, parseInlineMarkdown } from "../utils";
+import { inlineMarkdownSource, parseInlineMarkdown, plain } from "../utils";
 
 export function ImportReviewPage() {
   const { id = "" } = useParams();
@@ -19,15 +19,34 @@ export function ImportReviewPage() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [destinations, setDestinations] = useState<Record<string, string>>({});
   const [excluded, setExcluded] = useState<Set<string>>(() => new Set());
+  const original = useRef<ResumeDocument | null>(null);
+  const submitted = useRef(false);
+  const dirty = !!document && (document !== original.current || excluded.size > 0);
+  const blocker = useBlocker(() => !submitted.current && (saving || dirty));
+
+  useEffect(() => {
+    if (!dirty && !saving) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (submitted.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => window.removeEventListener("beforeunload", beforeUnload);
+  }, [dirty, saving]);
 
   useEffect(() => {
     let active = true;
+    submitted.current = false;
     setDocument(null);
     setExcluded(new Set());
     setError("");
     setDestinations({});
     api.get(id).then((value) => {
-      if (active) setDocument(value);
+      if (active) {
+        original.current = value;
+        setDocument(value);
+      }
     }).catch((reason: Error) => {
       if (active) setError(reason.message);
     });
@@ -50,6 +69,7 @@ export function ImportReviewPage() {
           ? document.warnings
           : document.warnings.filter((warning) => !warning.includes("已放入“待确认内容”") && !/^有 \d+ 段内容无法可靠归类/.test(warning)),
       });
+      submitted.current = true;
       navigate(`/edit/${saved.id}`, { replace: true });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "保存导入结果失败");
@@ -59,10 +79,11 @@ export function ImportReviewPage() {
   }
 
   async function cancelImport() {
-    if (!document) return;
+    if (!document || saving) return;
     setSaving(true);
     try {
       await api.remove(document.id, document.revision);
+      submitted.current = true;
       navigate("/", { replace: true });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "取消导入失败");
@@ -72,7 +93,7 @@ export function ImportReviewPage() {
     }
   }
 
-  function updateUnresolvedItem(itemId: string, value: string) {
+  function updateUnresolvedItem(itemId: string, bulletId: string, value: string) {
     setDocument((current) =>
       current
         ? {
@@ -85,14 +106,8 @@ export function ImportReviewPage() {
                       item.id === itemId
                         ? {
                             ...item,
-                            bullets: item.bullets.length
-                              ? [
-                                  {
-                                    ...item.bullets[0],
-                                    content: parseInlineMarkdown(value),
-                                  },
-                                ]
-                              : item.bullets,
+                            bullets: item.bullets.map(bullet => bullet.id === bulletId
+                              ? { ...bullet, content: parseInlineMarkdown(value) } : bullet),
                           }
                         : item,
                     ),
@@ -120,10 +135,19 @@ export function ImportReviewPage() {
 
   function moveUnresolvedItem(itemId: string) {
     const targetId = destinations[itemId];
-    if (!targetId) return;
+    if (!targetId || !document?.sections.some(s => s.id === targetId && s.kind !== "unresolved")) return;
+    // 已选条目移入未勾选模块时，仅启用该父模块，不恢复被排除的其他经历。
+    if (selectedItems.some(item => item.id === itemId)) {
+      setExcluded(current => {
+        const next = new Set(current);
+        next.delete(sectionKey(targetId));
+        return next;
+      });
+    }
     setDocument((current) => {
       if (!current) return current;
-      const unresolvedSection = current.sections.find((section) => section.kind === "unresolved");
+      const unresolvedSection = current.sections.find((section) =>
+        section.kind === "unresolved" && section.items.some(item => item.id === itemId));
       const item = unresolvedSection?.items.find((value) => value.id === itemId);
       if (!item) return current;
       const sections = current.sections
@@ -166,7 +190,7 @@ export function ImportReviewPage() {
     );
   }
 
-  const unresolved = document.sections.find((section) => section.kind === "unresolved");
+  const unresolved = document.sections.filter(section => section.kind === "unresolved").flatMap(section => section.items);
   const selectedSections = selectedImportSections(document.sections, excluded);
   const selectedItems = selectedSections.flatMap((section) => section.items);
   const selectedBulletCount = selectedItems.reduce((total, item) => total + item.bullets.length, 0);
@@ -179,6 +203,7 @@ export function ImportReviewPage() {
           type="button"
           className="icon-button"
           aria-label="返回版本库"
+          disabled={saving}
           onClick={() => navigate("/")}
         >
           <ArrowLeft size={18} />
@@ -202,7 +227,16 @@ export function ImportReviewPage() {
           {error}
         </div>
       )}
-      {cancelOpen && (
+      {blocker.state === "blocked" && !saving && (
+        <ConfirmDialog
+          title="离开导入确认页？"
+          message="本次校正和勾选尚未保存。返回后，版本库仍保留导入时的完整内容。"
+          confirmLabel="放弃校正并离开"
+          onCancel={blocker.reset}
+          onConfirm={blocker.proceed}
+        />
+      )}
+      {cancelOpen && !saving && blocker.state !== "blocked" && (
         <ConfirmDialog
           title="放弃本次导入？"
           message="这份导入结果会移入回收站，之后仍可恢复。"
@@ -212,7 +246,7 @@ export function ImportReviewPage() {
         />
       )}
 
-      <div className="import-review-layout">
+      <div className="import-review-layout" inert={saving}>
         <section className="import-review-main">
           <div className="review-section">
             <div className="panel-title-row">
@@ -314,19 +348,21 @@ export function ImportReviewPage() {
             )}
           </div>
 
-          {unresolved && (
+          {unresolved.length > 0 && (
             <div className="review-section unresolved-review">
               <h2>待确认内容</h2>
-              {unresolved.items.map((item) => (
+              {unresolved.map((item) => (
                 <div className="unresolved-review-item" key={item.id}>
-                  <textarea
-                    rows={3}
-                    aria-label="待确认内容"
-                    value={item.bullets
-                      .map((bullet) => inlineMarkdownSource(bullet.content))
-                      .join(" ")}
-                    onChange={(event) => updateUnresolvedItem(item.id, event.target.value)}
-                  />
+                  {item.title.length > 0 && <strong>{plain(item.title)}</strong>}
+                  {!selectedItems.some(entry => entry.id === item.id) &&
+                    <p>本版未勾选此经历，移入后仍需勾选才会保留。</p>}
+                  {item.bullets.map((bullet, index) => (
+                    <textarea key={bullet.id} rows={3}
+                      aria-label={item.bullets.length === 1 ? "待确认内容" : "待确认要点 " + (index + 1)}
+                      value={inlineMarkdownSource(bullet.content)}
+                      onChange={(event) => updateUnresolvedItem(item.id, bullet.id, event.target.value)}
+                    />
+                  ))}
                   <div className="unresolved-review-actions">
                     <select
                       aria-label="目标模块"

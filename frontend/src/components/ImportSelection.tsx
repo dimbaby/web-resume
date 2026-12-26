@@ -9,7 +9,7 @@ function itemHeading(item: ResumeItem) {
     plain(item.bullets[0]?.content ?? []).trim() || "未命名经历";
 }
 
-const sectionKey = (id: string) => `section:${id}`;
+export const sectionKey = (id: string) => `section:${id}`;
 const itemKey = (id: string) => `item:${id}`;
 const bulletKey = (itemId: string, id: string) => `bullet:${itemId}:${id}`;
 

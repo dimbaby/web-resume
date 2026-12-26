@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { useDOMRequest } from "../test/router";
 import type { ResumeDocument } from "../types";
 import { ImportReviewPage } from "./ImportReviewPage";
 
@@ -64,19 +65,18 @@ const document: ResumeDocument = {
 };
 
 function renderPage() {
-  return render(
-    <MemoryRouter initialEntries={["/import/resume-1"]}>
-      <Routes>
-        <Route path="/import/:id" element={<ImportReviewPage />} />
-        <Route path="/edit/:id" element={<div>详细编辑页</div>} />
-        <Route path="/" element={<div>版本库首页</div>} />
-      </Routes>
-    </MemoryRouter>,
-  );
+  const router = createMemoryRouter([
+    { path: "/import/:id", element: <ImportReviewPage /> },
+    { path: "/edit/:id", element: <div>详细编辑页</div> },
+    { path: "/", element: <div>版本库首页</div> },
+  ], { initialEntries: ["/", "/import/resume-1"] });
+  render(<RouterProvider router={router} />);
+  return router;
 }
 
 describe("ImportReviewPage", () => {
   beforeEach(() => {
+    useDOMRequest();
     vi.clearAllMocks();
     apiMock.get.mockResolvedValue(structuredClone(document));
     apiMock.save.mockImplementation(async (value: ResumeDocument) => ({
@@ -84,6 +84,43 @@ describe("ImportReviewPage", () => {
       revision: value.revision + 1,
     }));
     apiMock.remove.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+  it("preserves an edited bullet and its siblings when moving into an excluded module", async () => {
+    const source = structuredClone(document);
+    const moved = source.sections[1].items[0];
+    source.sections[0].items.push({ ...moved, id: "do-not-restore", title: [{ text: "不需要的项目" }] });
+    moved.bullets.push({ id: "second", content: [{ text: "待修改" }] });
+    apiMock.get.mockResolvedValueOnce(source);
+    renderPage();
+    fireEvent.click(await screen.findByLabelText("保留模块：项目经历"));
+    fireEvent.change(screen.getByLabelText("待确认要点 2"), { target: { value: "保留 **强调**" } });
+    fireEvent.change(screen.getByLabelText("目标模块"), { target: { value: "project" } });
+    fireEvent.click(screen.getByText("移入模块"));
+    expect(screen.getByText("1 个模块 · 1 段经历 · 2 条要点")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("确认并进入编辑"));
+    await screen.findByText("详细编辑页");
+    expect(apiMock.save.mock.calls[0][0].sections).toMatchObject([{
+      id: "project", items: [{ id: moved.id, bullets: [
+        moved.bullets[0], { id: "second", content: [{ text: "保留 " }, { bold: true, text: "强调" }] },
+      ] }],
+    }]);
+  });
+
+  it("asks before losing a pending selection on back or toolbar navigation", async () => {
+    const router = renderPage();
+    fireEvent.click(await screen.findByLabelText("保留模块：待确认内容"));
+    await act(async () => { await router.navigate(-1); });
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("校正和勾选尚未保存");
+    fireEvent.click(screen.getByText("取消"));
+    expect(screen.getByLabelText("保留模块：待确认内容")).not.toBeChecked();
+    fireEvent.click(screen.getByLabelText("返回版本库"));
+    fireEvent.click(screen.getByText("放弃校正并离开"));
+    await screen.findByText("版本库首页");
+    expect(apiMock.save).not.toHaveBeenCalled();
+    expect(apiMock.remove).not.toHaveBeenCalled();
   });
 
   it("edits and moves unresolved content before confirmation", async () => {
