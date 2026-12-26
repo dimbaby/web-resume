@@ -15,10 +15,10 @@ import uvicorn
 
 from . import db
 from .exchange import clone_sections, group_entries
-from .exporter import export_pdf
+from .exporter import export_pdf, print_snapshot
 from .main import app
 from .schemas import ResumeDocument
-from .settings import FRONTEND_DIST
+from .settings import ASSET_DIR, FRONTEND_DIST
 
 
 def arguments(argv: list[str]):
@@ -162,7 +162,7 @@ def merge_fields(current: dict, patch: dict) -> dict:
     return result
 
 
-async def render_pdf(document: ResumeDocument) -> Path:
+async def render_pdf(document: ResumeDocument, photo: bytes | None) -> Path:
     if not (FRONTEND_DIST / "index.html").exists():
         raise ValueError("首次导出 PDF 前请执行 npm run build。")
     # Use an ephemeral loopback port, never an unrelated app or data directory on 8000.
@@ -177,7 +177,7 @@ async def render_pdf(document: ResumeDocument) -> Path:
                     await task
                     raise RuntimeError("无法启动本地打印服务。")
                 await asyncio.sleep(.01)
-            path, _ = await export_pdf(document, origin=origin)
+            path, _ = await export_pdf(document, photo_bytes=photo, origin=origin)
             return path
         finally:
             server.should_exit = True
@@ -284,8 +284,13 @@ async def execute(args, client: httpx.AsyncClient):
         revision = {} if library or args.revision is None else {"revision": args.revision}
         if args.format == "pdf":
             from pypdf import PdfReader
-            doc = await request("GET", path, params=revision)
-            pdf = await render_pdf(ResumeDocument.model_validate(doc))
+            try:
+                snapshot, photo = print_snapshot(identifier, args.revision, ASSET_DIR)
+            except db.RevisionConflictError as exc:
+                raise ValueError(f"409: {exc}") from exc
+            except db.ResumeNotFoundError as exc:
+                raise ValueError(f"404: {exc}") from exc
+            pdf = await render_pdf(snapshot, photo)
             if output:
                 with output.open("xb") as f:
                     f.write(pdf.read_bytes())

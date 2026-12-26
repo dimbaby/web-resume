@@ -26,7 +26,7 @@ from PIL import Image, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
 from . import backup, db, updates, workspace
-from .exporter import export_pdf
+from .exporter import export_pdf, print_snapshot
 from .language import ResumeLanguage
 from .exchange import Exchange, Format, clone_sections, decode, group_entries
 from .schemas import (
@@ -76,12 +76,14 @@ async def coordinate_writes(request: Request, call_next):
     with ExitStack() as stack:
         try:
             workspace.check_current(root)
-            if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            # PDF 路由在 print_snapshot 内只锁住读取阶段，不能在整个排版期间占用写锁。
+            pdf_request = path.startswith("/api/resumes/") and path.rstrip("/").endswith("/export/pdf")
+            if request.method in ("POST", "PUT", "PATCH", "DELETE") and not pdf_request:
                 if path.startswith("/api/settings/") and request.headers.get("x-web-resume") != "settings":
                     return JSONResponse({"detail": "请从简历工坊设置中操作。"}, status_code=403)
                 await run_in_threadpool(stack.enter_context, workspace.locked(root))
                 content = path.startswith(("/api/resumes", "/api/library")) or path == "/api/import"
-                if content and not path.endswith("/export/pdf"):
+                if content:
                     await run_in_threadpool(workspace.before_edit, root)
         except (OSError, workspace.WorkspaceError) as error:
             return JSONResponse({"detail": str(error)}, status_code=503)
@@ -568,10 +570,15 @@ def get_asset(filename: str) -> FileResponse:
 @app.get("/api/resumes/{resume_id}/export/pdf")
 @app.post("/api/resumes/{resume_id}/export/pdf")
 async def create_pdf(resume_id: str, revision: Revision = None) -> FileResponse:
-    document = get_resume(resume_id, revision)
+    try:
+        document, photo = await run_in_threadpool(print_snapshot, resume_id, revision, ASSET_DIR)
+    except (workspace.WorkspaceError, OSError) as exc:
+        raise HTTPException(503, "暂时无法读取导出内容，请重试。") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     try:
         path, content_disposition = await export_pdf(
-            document, **getattr(app.state, "print_options", {})
+            document, photo_bytes=photo, **getattr(app.state, "print_options", {})
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"PDF 导出失败：{exc}") from exc

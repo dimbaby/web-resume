@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import sqlite3
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from pathlib import Path
 
 import pytest
@@ -164,7 +167,7 @@ def test_stale_copy_or_export_is_rejected_before_render(client, monkeypatch, tmp
     latest = client.patch(path, json={"title": "另一窗口", "revision": 0}).json()
     rendered = []
 
-    async def render(snapshot):
+    async def render(snapshot, *, photo_bytes=None):
         rendered.append(snapshot)
         pdf = tmp_path / "snapshot.pdf"
         pdf.write_bytes(b"%PDF-test")
@@ -186,6 +189,57 @@ def test_stale_copy_or_export_is_rejected_before_render(client, monkeypatch, tmp
     assert rendered[0].model_dump(mode="json") == latest
     assert client.get(path + "/exchange?revision=1").json()["title"] == "另一窗口"
     assert client.post(path + "/duplicate", json={"revision": 1}).is_success
+
+
+def test_pdf_render_does_not_block_edits_and_keeps_original_photo(client, monkeypatch, tmp_path):
+    doc = client.post("/api/resumes", json={"title": "导出前", "language": "zh"}).json()
+    path = "/api/resumes/" + doc["id"]
+    photo = main.ASSET_DIR / "portrait.png"
+    photo.write_bytes(b"first")
+    doc["profile"]["photo_url"] = "/api/assets/portrait.png"
+    saved = client.put(path, json=doc).raise_for_status().json()
+    started, finished = Event(), Event()
+    captured = []
+
+    async def render(snapshot, *, photo_bytes=None):
+        started.set()
+        while not finished.is_set():
+            await asyncio.sleep(.01)
+        captured.append((snapshot.title, photo_bytes))
+        pdf = tmp_path / "reviewed.pdf"
+        pdf.write_bytes(b"%PDF-test")
+        return pdf, "attachment"
+
+    monkeypatch.setattr(main, "export_pdf", render)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        export = pool.submit(client.post, path + "/export/pdf?revision=1")
+        try:
+            assert started.wait(3)
+            photo.write_bytes(b"second")
+            edit = pool.submit(client.put, path, json={**saved, "title": "继续编辑"})
+            assert edit.result(timeout=3).json()["revision"] == 2
+            assert not export.done()
+        finally:
+            finished.set()
+        assert export.result(timeout=3).is_success
+    assert captured == [("导出前", b"first")]
+
+
+def test_pdf_with_unavailable_photo_stops_before_running_chrome(client, monkeypatch):
+    doc = client.post("/api/resumes", json={"title": "照片检查", "language": "zh"}).json()
+    path = "/api/resumes/" + doc["id"]
+
+    async def unexpected(*args, **kwargs):
+        pytest.fail("照片不存在时不应启动排版")
+
+    monkeypatch.setattr(main, "export_pdf", unexpected)
+    for url in ("/api/assets/missing.png", "/api/assets/%2E%2E%2Ftest.sqlite3", "https://example.org/user.png"):
+        doc["profile"]["photo_url"] = url
+        doc = client.put(path, json=doc).raise_for_status().json()
+        response = client.post(path + "/export/pdf")
+        assert response.status_code == 422
+        assert "照片不可用" in response.json()["detail"]
+    assert client.post("/api/resumes/missing/export/pdf").status_code == 404
 
 
 def test_save_as_keeps_local_profile_layout_and_content_without_overwriting_or_recapturing(client):

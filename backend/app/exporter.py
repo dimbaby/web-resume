@@ -1,17 +1,42 @@
 from __future__ import annotations
 
+import mimetypes
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlsplit
 from uuid import uuid4
 
 from playwright.async_api import Route, async_playwright
 
+from . import db, workspace
 from .schemas import ResumeDocument
 from .settings import APP_ORIGIN, CHROME_PATH, EXPORT_DIR, ensure_directories
 
 
+def print_snapshot(resume_id: str, revision: int | None, asset_dir: Path) -> tuple[ResumeDocument, bytes | None]:
+    """只在读取同一份文字和照片时持锁，排版期间允许继续编辑。"""
+    with workspace.locked(db.DB_PATH.parent):
+        document = db.get_resume(resume_id, expected_revision=revision)
+        if document is None:
+            raise db.ResumeNotFoundError("简历不存在。")
+        url = document.profile.photo_url
+        if not url or url.startswith("data:image/"):
+            return document, None
+        prefix = "/api/assets/"
+        filename = unquote(urlsplit(url).path.removeprefix(prefix))
+        path = asset_dir / filename
+        if (not url.startswith(prefix) or not filename or "/" in filename or "\\" in filename
+                or ":" in filename or path.is_symlink() or not path.is_file()):
+            raise ValueError("照片不可用，请重新上传或去掉照片后再导出。")
+        with path.open("rb") as image:
+            photo = image.read(10 * 1024 * 1024 + 1)
+        if not photo or len(photo) > 10 * 1024 * 1024:
+            raise ValueError("照片为空或超过 10MB，请重新上传。")
+        return document, photo
+
+
 async def export_pdf(
-    document: ResumeDocument, *, origin: str = APP_ORIGIN, desktop_session: str = ""
+    document: ResumeDocument, *, photo_bytes: bytes | None = None,
+    origin: str = APP_ORIGIN, desktop_session: str = ""
 ) -> tuple[Path, str]:
     ensure_directories()
     resume_id = document.id
@@ -38,6 +63,14 @@ async def export_pdf(
                 await route.fulfill(json=document.model_dump(mode="json"))
 
             await page.route(f"{origin}/api/resumes/{resume_id}", serve_snapshot)
+            if photo_bytes is not None:
+                photo_url = document.profile.photo_url
+                media_type = mimetypes.guess_type(urlsplit(photo_url).path)[0] or "application/octet-stream"
+
+                async def serve_photo(route: Route) -> None:
+                    await route.fulfill(body=photo_bytes, content_type=media_type)
+
+                await page.route(f"{origin}/api/assets/*", serve_photo)
             if desktop_session:
                 await page.context.add_cookies([{
                     "name": "webresume", "value": desktop_session, "url": origin + "/",
