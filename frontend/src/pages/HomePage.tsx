@@ -23,6 +23,7 @@ import { formatTime } from "../utils";
 import { CreateDialog } from "../components/WorkspaceDialogs";
 import { MaterialsPanel } from "./MaterialsPanel";
 import { SettingsDialog } from "../components/SettingsDialog";
+import { usePreventUnload } from "../components/useDialogFocus";
 
 type ArchivePosition = {
   query: string;
@@ -62,6 +63,7 @@ export function HomePage() {
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
+  usePreventUnload(restoring || importing || backingUp);
   const inputRef = useRef<HTMLInputElement>(null);
   const restoreRef = useRef<HTMLInputElement>(null);
   const homeRef = useRef<HTMLElement>(null);

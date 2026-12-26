@@ -372,6 +372,21 @@ describe("EditorPage reliability", () => {
     expect(screen.queryByText("版本库首页")).not.toBeInTheDocument();
   });
 
+  it("clears a dialog search first and dismisses the dialog before navigating back", async () => {
+    const router = renderEditor();
+    fireEvent.click(await screen.findByText("打开条目内容库"));
+    const search = await screen.findByRole("textbox", { name: "搜索个人内容库" });
+    fireEvent.change(search, { target: { value: "C++" } });
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(search).toHaveValue("");
+    expect(screen.getByRole("dialog")).toBeVisible();
+    await act(async () => { await router.navigate(-1); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(router.state.location.pathname).toBe("/edit/resume-1");
+    await act(async () => { await router.navigate(-1); });
+    expect(await screen.findByText("版本库首页")).toBeVisible();
+  });
+
   it("keeps edits on browser back and saves the newest local version independently", async () => {
     apiMock.save.mockRejectedValueOnce(new ApiError("版本冲突", 409));
     apiMock.saveAs.mockImplementationOnce(async doc => ({ ...doc, revision: 0, id: "fresh" }));

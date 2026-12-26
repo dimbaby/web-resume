@@ -163,7 +163,9 @@ export function MaterialsPanel({ onCreate, message }: {
         requestId.current++;
         setEditing(null); reset(); setLanguage(entry.language);
         setEntries((current) => [entry, ...current.filter((row) => row.id !== entry.id)]);
-        setNotice("素材已保存。");
+        const copied = editing.existing && editing.existing.id !== entry.id;
+        if (copied) setRefresh(n => n + 1);
+        setNotice(copied ? "已另存为新素材，未修改原条目。" : "素材已保存。");
       }} />}
     {exporting && <ExportDialog language={language} library onClose={() => setExporting(false)}
       onExport={(format, _, lang) => api.exportMaterials(lang, format)} />}

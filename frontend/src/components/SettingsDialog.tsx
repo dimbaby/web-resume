@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Copy, Database, FolderOpen, History, RefreshCw, Terminal, X } from "lucide-react";
 import { api, type ReleaseInfo, type Snapshot, type WorkspaceSettings } from "../api";
-import { useDialogFocus } from "./useDialogFocus";
+import { useDialogFocus, usePreventUnload } from "./useDialogFocus";
 import "./settings.css";
 
 const tabs = [
@@ -31,6 +31,7 @@ export function SettingsDialog({ onClose, onRestored }: { onClose: () => void; o
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
+  usePreventUnload(!!busy);
   const cancel = useRef<HTMLButtonElement>(null);
   const bridge = desktop();
   function close() {

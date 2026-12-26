@@ -11,7 +11,8 @@ import {
   RotateCcw,
   Trash2,
 } from "lucide-react";
-import { useBlocker, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
+import { useWorkspaceBlocker } from "../components/useWorkspaceBlocker";
 import { ApiError, api, type RevisionedResumeDocument } from "../api";
 import { appendLibraryBullet, appendLibraryBullets, appendLibraryItem, cloneLibraryItem } from "../contentLibrary";
 import { ExportDialog, MaterialDialog } from "../components/WorkspaceDialogs";
@@ -263,7 +264,7 @@ export function EditorPage() {
   }
 
   // 同时保护工具栏返回、浏览器后退手势以及切换简历的站内跳转。
-  const blocker = useBlocker(useCallback(() => hasPendingChanges(), []));
+  const blocker = useWorkspaceBlocker(hasPendingChanges);
   useEffect(() => {
     if (blocker.state !== "blocked") return;
     if (recoveringRef.current || problemRef.current) {

@@ -42,7 +42,8 @@ def test_material_lifecycle_conflicts_and_independent_version(client):
     data = example()
     entry = client.post("/api/library", json=data).json()
     path = "/api/library/" + entry["id"]
-    assert client.post("/api/library", json=data).status_code == 409
+    duplicate = client.post("/api/library", json=data)
+    assert duplicate.status_code == 409 and duplicate.json()["code"] == "material_duplicate"
     assert client.get("/api/resumes").json() == []
     assert client.get("/api/library?language=en").json() == []
     assert client.get("/api/library", params={"query": "submission"}).json() == [entry]
@@ -56,10 +57,13 @@ def test_material_lifecycle_conflicts_and_independent_version(client):
     data["item"]["date"] = "2026"
     updated = client.put(path, json={**data, "revision": 0}).json()
     assert updated["revision"] == 1
-    assert client.put(path, json={**data, "revision": 0}).status_code == 409
+    conflict = client.put(path, json={**data, "revision": 0})
+    assert conflict.status_code == 409 and conflict.json()["code"] == "material_changed"
     assert client.delete(path + "?revision=0").status_code == 409
     assert client.delete(path + "?revision=1").json()["deleted_at"]
     assert client.get(path).status_code == 404
+    removed = client.put(path, json={**data, "revision": 1})
+    assert removed.status_code == 404 and removed.json()["code"] == "material_missing"
     assert not client.get("/api/library").json()
     assert client.get("/api/library?trash=true").json()[0]["revision"] == 2
     assert client.post(path + "/restore?revision=2").json()["revision"] == 3

@@ -246,6 +246,10 @@ export function ContentLibraryDialog({
             <Search size={15} />
             <input
               data-dialog-initial-focus
+              data-clear-on-escape
+              onKeyDown={event => {
+                if (event.key === "Escape" && !event.nativeEvent.isComposing) setQuery("");
+              }}
               value={query}
               aria-label={
                 sourceMode === "library" ? "搜索个人内容库" : "搜索其他简历版本"

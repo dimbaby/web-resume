@@ -1,5 +1,24 @@
 import { useEffect, useRef, type RefObject } from "react";
 
+// 浏览器后退与 Esc 共用最上层弹窗的关闭策略（包括未保存确认和提交中的拦截）。
+const dialogs = new Map<HTMLElement, () => void>();
+
+export function currentDialogClose() {
+  return [...dialogs.values()].at(-1);
+}
+
+export function usePreventUnload(pending: boolean) {
+  useEffect(() => {
+    if (!pending) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [pending]);
+}
+
 const FOCUSABLE_SELECTOR = [
   "button:not([disabled])",
   "input:not([disabled])",
@@ -19,12 +38,13 @@ export function useDialogFocus<T extends HTMLElement>(
   useEffect(() => {
     const dialog = dialogRef.current as T;
     if (!dialog) return;
+    dialogs.set(dialog, () => close.current());
     const previousFocus =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     const focusables = () =>
       Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-        (element) => !element.hasAttribute("disabled") && element.tabIndex !== -1,
+        (element) => !element.closest("[hidden], [inert]") && element.tabIndex !== -1,
       );
     const initial =
       dialog.querySelector<HTMLElement>("[data-dialog-initial-focus]") ??
@@ -33,7 +53,10 @@ export function useDialogFocus<T extends HTMLElement>(
     initial.focus();
 
     function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") {
+        if (event.target instanceof HTMLInputElement &&
+            event.target.hasAttribute("data-clear-on-escape") && event.target.value) return;
         event.preventDefault();
         close.current();
         return;
@@ -47,7 +70,10 @@ export function useDialogFocus<T extends HTMLElement>(
       }
       const first = elements[0];
       const last = elements[elements.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      if (document.activeElement === dialog) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
@@ -58,8 +84,9 @@ export function useDialogFocus<T extends HTMLElement>(
 
     dialog.addEventListener("keydown", onKeyDown);
     return () => {
+      dialogs.delete(dialog);
       dialog.removeEventListener("keydown", onKeyDown);
-      previousFocus?.focus();
+      previousFocus?.focus({ preventScroll: true });
     };
   }, []);
 

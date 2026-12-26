@@ -401,9 +401,10 @@ def list_library_entries(
 
 
 class LibraryError(ValueError):
-    def __init__(self, message: str, status: int = 422):
+    def __init__(self, message: str, status: int = 422, code: str = ""):
         super().__init__(message)
         self.status = status
+        self.code = code
 
 
 def get_material(entry_id: str) -> LibraryEntry | None:
@@ -417,9 +418,9 @@ def get_material(entry_id: str) -> LibraryEntry | None:
 def _library_row(connection: sqlite3.Connection, entry_id: str, revision: int, *, deleted=False):
     row = connection.execute("SELECT * FROM library_entries WHERE id = ?", (entry_id,)).fetchone()
     if not row or bool(row["deleted_at"]) != deleted:
-        raise LibraryError("未找到这条素材，请刷新列表。", 404)
+        raise LibraryError("未找到这条素材，请刷新列表。", 404, "material_missing")
     if revision != row["revision"]:
-        raise LibraryError("素材已被修改，请重新读取后再试。", 409)
+        raise LibraryError("素材已被修改，请重新读取后再试。", 409, "material_changed")
     return row
 
 
@@ -436,7 +437,7 @@ def save_material(data: Material, entry_id: str | None = None, revision: int = 0
             "SELECT 1 FROM library_entries WHERE content_hash = ? AND id != ?",
             (content_hash, entry_id or ""),
         ).fetchone():
-            raise LibraryError("素材库已有相同内容，无需重复保存。", 409)
+            raise LibraryError("素材库已有相同内容，无需重复保存。", 409, "material_duplicate")
         source_title = old["source_resume_title"] if old else "自主录入"
         filename = old["source_filename"] if old else ""
         values = (

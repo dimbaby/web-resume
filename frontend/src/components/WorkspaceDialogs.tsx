@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, Download, FilePlus2, Library, X } from "lucide-react";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { cloneLibraryItem } from "../contentLibrary";
 import type { ExchangeFormat, LibraryEntry, Material, ResumeLanguage, ResumeSection, StoredMaterial } from "../types";
 import { uid } from "../utils";
 import { excludeAll, ImportSelection, selectedImportSections } from "./ImportSelection";
 import { ItemFields } from "./SectionEditor";
-import { useDialogFocus } from "./useDialogFocus";
+import { useDialogFocus, usePreventUnload } from "./useDialogFocus";
 import "./workspace.css";
 
 export const sectionNames = {
@@ -17,17 +17,18 @@ export const sectionNames = {
   custom: ["自定义", "Custom"], unresolved: ["待确认内容", "Unresolved"],
 };
 
-export function WorkspaceDialog({ title, children, footer, onClose, wide, error }: {
+export function WorkspaceDialog({ title, children, footer, onClose, wide, error, busy }: {
   title: string; children: ReactNode; footer: ReactNode; onClose: () => void; wide?: boolean; error?: string;
+  busy?: boolean;
 }) {
   const ref = useDialogFocus<HTMLElement>(onClose);
   return <div className="modal-backdrop" role="presentation">
     <section className={"workspace-dialog" + (wide ? " wide" : "")} ref={ref} role="dialog"
       aria-modal="true" aria-labelledby="workspace-title" tabIndex={-1}>
       <header><h2 id="workspace-title">{title}</h2>
-        <button className="icon-button subtle" aria-label="关闭" onClick={onClose}><X size={18} /></button>
+        <button className="icon-button subtle" aria-label="关闭" disabled={busy} onClick={onClose}><X size={18} /></button>
       </header>
-      <div className="workspace-body editor-scroll">{children}</div>
+      <div className="workspace-body editor-scroll" inert={busy}>{children}</div>
       {error && <div className="error-banner" role="alert">{error}</div>}
       <footer>{footer}</footer>
     </section>
@@ -81,6 +82,11 @@ export function CreateDialog({ initial, fromLibrary, onClose }: {
   }, [language]);
   const selected = pick ? selectedImportSections(sections, excluded) : [];
   const count = selected.flatMap((s) => s.items).length;
+  const dirty = !!(title.trim() || count || reuse);
+  usePreventUnload(busy || dirty);
+  function close() {
+    if (!busy && (!dirty || window.confirm("放弃尚未创建的简历和当前选择？"))) onClose();
+  }
   async function create() {
     if (busy) return;
     setBusy(true);
@@ -89,10 +95,10 @@ export function CreateDialog({ initial, fromLibrary, onClose }: {
       navigate("/edit/" + doc.id);
     } catch (e) { setError((e as Error).message); setBusy(false); }
   }
-  return <WorkspaceDialog wide title="新建简历" error={error} onClose={() => !busy && onClose()}
+  return <WorkspaceDialog wide title="新建简历" error={error} busy={busy} onClose={close}
     footer={<>
       <span>{pick ? "已选 " + count + " 段经历" : "可在编辑器中添加模块"}</span>
-      <button className="secondary-button" disabled={busy} onClick={onClose}>取消</button>
+      <button className="secondary-button" disabled={busy} onClick={close}>取消</button>
       <button className="primary-button" disabled={!title.trim() || (pick && !count) || busy}
         onClick={() => void create()}><Check size={16} />创建并编辑</button>
     </>}>
@@ -120,9 +126,11 @@ export function MaterialDialog({ draft, existing, fromEditor, onClose, onSaved }
 }) {
   const [value, setValue] = useState(draft);
   const [error, setError] = useState("");
+  const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
   const { item, language, section_kind: kind } = value;
   const index = language === "zh" ? 0 : 1;
+  usePreventUnload(busy || value !== draft);
   function close() {
     if (!busy && (value === draft || window.confirm("放弃尚未保存的素材更改？"))) onClose();
   }
@@ -130,15 +138,25 @@ export function MaterialDialog({ draft, existing, fromEditor, onClose, onSaved }
     if (busy) return;
     setBusy(true);
     try {
-      onSaved(await api.saveMaterial(value, existing));
-    } catch (e) { setError((e as Error).message); setBusy(false); }
+      const snapshot = conflict ? { ...value, item: cloneLibraryItem(value.item) } : value;
+      onSaved(await api.saveMaterial(snapshot, conflict ? undefined : existing));
+    } catch (e) {
+      if (existing && e instanceof ApiError && (e.code === "material_changed" || e.code === "material_missing")) {
+        setConflict(true);
+        setError(e.code === "material_changed" ? "原素材已在其他窗口更新。可将当前修改另存为新素材，不会覆盖原内容。"
+          : "原素材已移除。可将当前修改另存为新素材，不会恢复原条目。");
+      } else {
+        setError(e instanceof Error ? e.message : "保存素材失败。");
+      }
+      setBusy(false);
+    }
   }
   return <WorkspaceDialog wide title={existing ? "编辑素材" : fromEditor ? "存入素材库" : "新增经历"}
-    error={error} onClose={close} footer={<>
-      <span>{existing ? "不影响已有简历" : "保存为独立素材"}</span>
+    error={error} busy={busy} onClose={close} footer={<>
+      <span>{existing && !conflict ? "不影响已有简历" : "保存为独立素材"}</span>
       <button className="secondary-button" disabled={busy} onClick={close}>取消</button>
       <button className="primary-button" disabled={busy || !value.section_title.trim()}
-        onClick={() => void save()}><Check size={16} />{busy ? "保存中…" : "保存素材"}</button>
+        onClick={() => void save()}><Check size={16} />{busy ? "保存中…" : conflict ? "另存为新素材" : "保存素材"}</button>
     </>}>
     {fromEditor && <p>保留想复用的要点即可。这里的修改不会影响正在编辑的简历，也不会覆盖原素材。</p>}
     <div className="field-grid material-fields">

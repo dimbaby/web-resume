@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import type { StoredMaterial } from "../types";
 import { CreateDialog, ExportDialog, MaterialDialog } from "./WorkspaceDialogs";
 
@@ -54,6 +54,54 @@ describe("素材与简历", () => {
     expect(entry.item.title[0].text).toBe("实习项目");
     expect(entry.item.bullets).toHaveLength(2);
     expect(close).not.toHaveBeenCalled();
+  });
+
+  it("asks before leaving a dirty form but ignores Escape during text composition", () => {
+    const close = vi.fn();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const { language, section_title, section_kind, item } = entry;
+    const { unmount } = render(<MaterialDialog draft={{ language, section_title, section_kind, item }}
+      existing={entry} onClose={close} onSaved={vi.fn()} />);
+    const name = screen.getByLabelText("名称");
+    const mayExit = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    expect(mayExit()).toBe(true);
+    fireEvent.change(name, { target: { value: "修改中" } });
+    expect(mayExit()).toBe(false);
+    fireEvent.keyDown(name, { key: "Escape", isComposing: true });
+    expect(confirm).not.toHaveBeenCalled();
+    fireEvent.keyDown(name, { key: "Escape" });
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+    unmount();
+    expect(mayExit()).toBe(true);
+  });
+
+  it.each(["material_changed", "material_missing"])("offers a separate copy on %s without reusing ids", async code => {
+    const save = vi.spyOn(api, "saveMaterial").mockRejectedValueOnce(new ApiError("冲突", 409, code))
+      .mockResolvedValueOnce({ ...entry, id: "copy" });
+    const { language, section_title, section_kind, item } = entry;
+    const onSaved = vi.fn();
+    render(<MaterialDialog draft={{ language, section_title, section_kind, item }} existing={entry}
+      onClose={vi.fn()} onSaved={onSaved} />);
+    fireEvent.change(screen.getByLabelText("名称"), { target: { value: "修改版" } });
+    fireEvent.click(screen.getByText("保存素材"));
+    fireEvent.click(await screen.findByText("另存为新素材"));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: "copy" })));
+    const [copy, previous] = save.mock.calls[1];
+    expect(previous).toBeUndefined();
+    expect(copy.item.id).not.toBe(item.id);
+    expect(copy.item.bullets[0].id).not.toBe(item.bullets[0].id);
+    expect(copy.item.title[0].text).toBe("修改版");
+  });
+
+  it("does not offer another copy of duplicate content", async () => {
+    vi.spyOn(api, "saveMaterial").mockRejectedValue(new ApiError("重复内容", 409, "material_duplicate"));
+    const { language, section_title, section_kind, item } = entry;
+    render(<MaterialDialog draft={{ language, section_title, section_kind, item }} existing={entry}
+      onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.click(screen.getByText("保存素材"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("重复内容");
+    expect(screen.queryByText("另存为新素材")).toBeNull();
   });
 
   it("defaults to a JSON export without contact information", async () => {

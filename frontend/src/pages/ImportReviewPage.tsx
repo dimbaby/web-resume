@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, CircleCheck, FileWarning, FileText, ListChecks, UserRound, Trash2 } from "lucide-react";
-import { useBlocker, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
+import { useWorkspaceBlocker } from "../components/useWorkspaceBlocker";
 import { api } from "../api";
 import { Brand } from "../components/Brand";
 import "./import.css";
@@ -22,7 +23,7 @@ export function ImportReviewPage() {
   const original = useRef<ResumeDocument | null>(null);
   const submitted = useRef(false);
   const dirty = !!document && (document !== original.current || excluded.size > 0);
-  const blocker = useBlocker(() => !submitted.current && (saving || dirty));
+  const blocker = useWorkspaceBlocker(() => !submitted.current && (saving || dirty));
 
   useEffect(() => {
     if (!dirty && !saving) return;

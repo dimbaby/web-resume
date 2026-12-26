@@ -19,7 +19,7 @@ export type ReleaseInfo = { latest: string | null; newer: boolean; page: string;
 export class ApiError extends Error {
   status: number;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, readonly code?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
@@ -28,14 +28,16 @@ export class ApiError extends Error {
 
 async function responseError(response: Response, fallback = "请求失败") {
   let message = `${fallback}（${response.status}）`;
+  let code: string | undefined;
   try {
-    const body = (await response.json()) as { detail?: string | { msg: string }[] };
+    const body = (await response.json()) as { detail?: string | { msg: string }[]; code?: string };
+    code = body.code;
     if (body.detail) message = typeof body.detail === "string" ? body.detail :
       body.detail.map((problem) => problem.msg).join("；");
   } catch {
     // 保留通用错误信息。
   }
-  return new ApiError(message, response.status);
+  return new ApiError(message, response.status, code);
 }
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {

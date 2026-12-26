@@ -157,7 +157,7 @@ def reparse_library() -> dict[str, int]:
 
 @app.exception_handler(db.LibraryError)
 async def library_error(_: Request, exc: db.LibraryError) -> JSONResponse:
-    return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
+    return JSONResponse(status_code=exc.status, content={"detail": str(exc), "code": exc.code})
 
 
 @app.exception_handler(db.RevisionConflictError)

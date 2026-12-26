@@ -145,7 +145,7 @@ export function ImportSelection({ sections, selectedSections, excluded, onChange
       {allKeys.length > 0 && (
         <div className="import-finder">
           <Search size={15} />
-          <input aria-label="查找导入内容" placeholder="查找模块、经历或要点" value={query}
+          <input data-clear-on-escape aria-label="查找导入内容" placeholder="查找模块、经历或要点" value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape" && !event.nativeEvent.isComposing) setQuery("");
