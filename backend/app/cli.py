@@ -84,6 +84,7 @@ def arguments(argv: list[str]):
             load.add_argument("--language", choices=["zh", "en"])
         else:
             load.add_argument("--capture", action="store_true", help="同时加入素材库")
+            load.add_argument("--no-reuse-profile", action="store_true", help="普通 Markdown 不补入最近版本的资料或照片")
         export = command("export", "导出文件（不覆盖已有文件）", identity=not library)
         export.add_argument("--format", choices=["md", "json"] if library else ["pdf", "md", "json"],
                             default="json" if library else "pdf")
@@ -274,7 +275,9 @@ async def execute(args, client: httpx.AsyncClient):
         files = {"file": (file.name, file.read_bytes())}
         if action == "photo":
             return await request("POST", path + "/photo", data={"revision": args.revision}, files=files)
-        params = ({"language": language} if language else {}) if library else {"capture": args.capture}
+        params = ({"language": language} if language else {}) if library else {
+            "capture": args.capture, "reuse_profile": not args.no_reuse_profile,
+        }
         url = base + "/import" if library else "/api/import"
         return await request("POST", url, files=files, params=params)
     if action == "export":

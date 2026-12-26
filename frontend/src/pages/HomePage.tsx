@@ -53,6 +53,7 @@ export function HomePage() {
   const [settings, setSettings] = useState(false);
   const [creating, setCreating] = useState<"zh" | "en" | null>(null);
   const [versionOnly, setVersionOnly] = useState(false);
+  const [skipProfile, setSkipProfile] = useState(false);
   const [restoreEpoch, setRestoreEpoch] = useState(0);
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
@@ -137,7 +138,7 @@ export function HomePage() {
     setImporting(true);
     setError("");
     try {
-      const document = await api.import(file, versionOnly);
+      const document = await api.import(file, versionOnly, !skipProfile);
       navigate(`/import/${document.id}`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "导入失败");
@@ -349,10 +350,18 @@ export function HomePage() {
             </div>
           )}
         </header>
-        {!deleted && <label className="workspace-check version-only">
-          <input type="checkbox" checked={versionOnly} onChange={(e) => setVersionOnly(e.target.checked)} />
-          仅导入为简历，不加入素材库
-        </label>}
+        {!deleted && <div className="import-options" role="group" aria-label="导入选项">
+          <label className="workspace-check">
+            <input type="checkbox" checked={versionOnly} disabled={importing}
+              onChange={(e) => setVersionOnly(e.target.checked)} />
+            仅导入为简历，不加入素材库
+          </label>
+          <label className="workspace-check" title="普通 Markdown 缺少姓名、邮箱、电话或照片时保留空白">
+            <input type="checkbox" checked={skipProfile} disabled={importing}
+              onChange={(e) => setSkipProfile(e.target.checked)} />
+            Markdown 不沿用个人信息和照片
+          </label>
+        </div>}
         <input ref={inputRef} hidden type="file" accept=".md,.markdown,.docx,.json"
           onChange={(event) => importFile(event.target.files?.[0])} />
 

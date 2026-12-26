@@ -41,7 +41,15 @@ DATE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 EMAIL_PATTERN = re.compile(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}")
-PHONE_PATTERN = re.compile(r"(?<!\d)(?:\+?86[- ]?)?1\d{10}(?!\d)")
+PHONE_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9_@])(?:"
+    r"(?:\+?86[-\s]?)?1\d{2}[-\s]?\d{4}[-\s]?\d{4}"
+    r"|\+\d(?:[\s().-]*\d){7,14}"
+    r"|\(\d{3}\)[-\s]?\d{3}[-\s]?\d{4}"
+    r"|(?P<local>\d(?:[\s.-]*\d){7,14}))"
+    r"(?![A-Za-z0-9_@])"
+)
+PHONE_LABEL = re.compile(r"(?:电话|手机|phone|mobile|tel)\s*[:：]?\s*$", re.IGNORECASE)
 
 SECTION_RULES: list[tuple[re.Pattern[str], SectionKind]] = [
     (
@@ -410,14 +418,20 @@ def _consume_contacts(
 ) -> tuple[bool, list[RichTextSpan]]:
     text = plain(spans)
     matches: list[re.Match[str]] = []
-    for email in EMAIL_PATTERN.finditer(text):
+    emails = list(EMAIL_PATTERN.finditer(text))
+    for email in emails:
         if not profile.email:
             profile.email = email.group(0)
             matches.append(email)
         elif email.group(0).casefold() == profile.email.casefold():
             matches.append(email)
     for phone in PHONE_PATTERN.finditer(text):
-        normalized_phone = phone.group(0).replace(" ", "").replace("-", "")
+        if any(email.start() < phone.end() and phone.start() < email.end() for email in emails):
+            continue
+        # 没有国家码或明确手机格式时，仅接受有电话标签的号码，以免读入日期和编号。
+        if phone.group("local") and not PHONE_LABEL.search(text[:phone.start()]):
+            continue
+        normalized_phone = re.sub(r"[\s().-]", "", phone.group(0))
         if not profile.phone:
             profile.phone = normalized_phone
             matches.append(phone)

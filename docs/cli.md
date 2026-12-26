@@ -76,6 +76,7 @@ webresume resume export RESUME_ID --format pdf -o final.pdf --json
 ```
 
 - `library import` 只入库；`resume import` 默认只创建新版本，可用 `--capture` 同时入库。支持普通 Markdown、DOCX 以及下方两种交换格式。收到 Agent 的岗位改稿时，用 `resume import`，不要用恢复备份。
+- 普通 Markdown 默认用最近版本补齐缺少的姓名、邮箱、电话、照片。如需保留空白，用 `webresume resume import guest.md --no-reuse-profile --json`。不影响导入文件中已有的内容，也不改变是否入库。
 - 导出不覆盖已有文件。路径相对于调用命令的目录。省略 `-o` 时，Markdown / JSON 输出到标准输出，PDF 返回文件路径与页数。首次打印前要有前端构建（`npm run build`）与 Chrome；打印时会临时启动本机渲染服务，结束后退出。请检查输出的页数和正文。
 - 素材库按语言分别导出，不含来源文件、个人信息栏、回收站或照片。简历交换文件默认省略个人信息栏，`--include-profile` 可附姓名、电话、邮箱。**正文和版本名不会自动脱敏**。PDF 按实际简历渲染，不受该选项影响。
 

@@ -338,8 +338,9 @@ async def import_materials(file: UploadFile = File(...), language: Optional[Resu
 
 
 @app.post("/api/import", response_model=ResumeDocument)
-async def import_resume(file: UploadFile = File(...),
-                        capture: Optional[bool] = None) -> ResumeDocument:
+async def import_resume(
+    file: UploadFile = File(...), capture: Optional[bool] = None, reuse_profile: bool = True
+) -> ResumeDocument:
     filename, data, parsed, packet = await _read_import(file)
     suffix = Path(filename).suffix.lower()
     resume_id = uuid4().hex
@@ -348,13 +349,18 @@ async def import_resume(file: UploadFile = File(...),
 
     (UPLOAD_DIR / stored_name).write_bytes(data)
 
-    if suffix in {".md", ".markdown"} and not packet:
+    if reuse_profile and suffix in {".md", ".markdown"} and not packet:
         previous = db.latest_profile()
-        for field in ("name", "email", "phone"):
-            if not getattr(parsed.profile, field) and previous:
+        reused = []
+        for field, label in (("name", "姓名"), ("email", "邮箱"), ("phone", "电话")):
+            if not getattr(parsed.profile, field) and previous and getattr(previous, field):
                 setattr(parsed.profile, field, getattr(previous, field))
+                reused.append(label)
         if not parsed.photo_bytes and previous and previous.photo_url:
             parsed.profile.photo_url = previous.photo_url
+            reused.append("照片")
+        if reused:
+            parsed.warnings.append(f"已沿用最近版本的{'、'.join(reused)}，请确认是否适用于本次导入。")
 
     if parsed.photo_bytes:
         try:

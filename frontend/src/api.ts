@@ -101,11 +101,14 @@ export const api = {
   get: (id: string, options?: { revision: number; signal: AbortSignal }) =>
     request<RevisionedResumeDocument>(`/api/resumes/${id}` + (options ? "?revision=" + options.revision : ""),
       options && { signal: options.signal }),
-  import: (file: File, versionOnly = false) => {
+  import: (file: File, versionOnly = false, reuseProfile = true) => {
     const form = new FormData();
     form.append("file", file);
-    return request<RevisionedResumeDocument>(versionOnly ? "/api/import?capture=false" : "/api/import",
-      { method: "POST", body: form });
+    const options = new URLSearchParams();
+    if (versionOnly) options.set("capture", "false");
+    if (!reuseProfile) options.set("reuse_profile", "false");
+    const url = "/api/import" + (options.toString() ? "?" + options : "");
+    return request<RevisionedResumeDocument>(url, { method: "POST", body: form });
   },
   save: (document: RevisionedResumeDocument, options?: { confirmImport: boolean }) =>
     request<RevisionedResumeDocument>("/api/resumes/" + document.id + (options?.confirmImport ? "?confirm_import=true" : ""), {

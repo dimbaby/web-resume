@@ -137,3 +137,19 @@ def test_markdown_import_reuses_profile_from_latest_docx(tmp_path, monkeypatch) 
     assert profile["name"] == "林安"
     assert profile["email"] == "lin.an@example.com"
     assert profile["phone"] == "13800000000"
+    assert any("沿用最近版本的邮箱、电话" in text for text in second.json()["warnings"])
+
+
+def test_markdown_can_keep_missing_profile_fields_blank_without_changing_the_source(tmp_path, monkeypatch):
+    configure_test_storage(tmp_path, monkeypatch)
+    with TestClient(main.app) as client:
+        first = client.post("/api/import", files={"file": ("a.md", SAMPLE_MARKDOWN)}).json()
+        first["profile"]["photo_url"] = "/api/assets/fixture.png"
+        saved = client.put("/api/resumes/" + first["id"], json=first).raise_for_status().json()
+        second = client.post("/api/import?reuse_profile=false&capture=false", files={"file": (
+            "guest.md", b"# Alex Lin\nPhone: +1 (415) 555-0100\n## Projects\n- Example"
+        )}).raise_for_status().json()
+        assert second["profile"] == {"name": "Alex Lin", "email": "", "phone": "+14155550100", "photo_url": ""}
+        assert not any("沿用" in warning for warning in second["warnings"])
+        assert not second["source"]["captured"]
+        assert client.get("/api/resumes/" + first["id"]).json() == saved

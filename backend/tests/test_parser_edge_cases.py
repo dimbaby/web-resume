@@ -177,6 +177,28 @@ def test_markdown_preserves_contact_remainder_and_supports_ordered_lists() -> No
     assert "上海" in unresolved_text
 
 
+def test_formatted_phone_numbers_are_extracted_without_absorbing_extra_details():
+    for raw, expected in [
+        ("Phone: +1 (415) 555-0100", "+14155550100"),
+        ("Mobile: +44 20 7946 0018", "+442079460018"),
+        ("电话：+86 138-0000-0000", "+8613800000000"),
+        ("手机：138 0000 0000", "13800000000"),
+        ("Tel: (415) 555-0100", "4155550100"),
+        ("+852 2123 4567", "+85221234567"),
+    ]:
+        parsed = parse_markdown(f"# Alex Lin\n{raw} | alex@example.org | London\n## Experience".encode())
+        assert parsed.profile.phone == expected, raw
+        assert parsed.profile.email == "alex@example.org"
+        assert plain(parsed.sections[-1].items[0].bullets[0].content) == "London"
+
+
+def test_contact_detection_leaves_dates_and_technical_identifiers_alone():
+    parsed = parse_markdown(b"# Alex Lin\n2023-2025 | ID 123-456-7890 | +12.5% | lin12345678901@example.org\n## Projects")
+    assert parsed.profile.phone == ""
+    assert parsed.profile.email == "lin12345678901@example.org"
+    assert "123-456-7890" in plain(parsed.sections[-1].items[0].bullets[0].content)
+
+
 def test_markdown_keeps_year_ending_italic_line_as_item_subtitle() -> None:
     parsed = parse_markdown(
         """# 林然

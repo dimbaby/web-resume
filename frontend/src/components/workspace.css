@@ -32,7 +32,11 @@
 .workspace-actions { margin-left: auto; flex-wrap: wrap; }
 .workspace-actions button { margin-left: 0; }
 .archive-heading { flex-wrap: wrap; }
-.version-only { margin: 12px 0 0 auto; width: fit-content; }
+.import-options { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 20px; margin-top: 12px; }
+.import-options .workspace-check { margin: 0; gap: 6px; }
+@media (max-width: 760px) {
+  .import-options { justify-content: flex-start; }
+}
 @media (max-width: 600px) {
   .workspace-dialog .workspace-body, .workspace-dialog > :is(header,footer) { padding: 14px; }
   .workspace-dialog .material-fields { grid-template-columns: 1fr 1fr; }

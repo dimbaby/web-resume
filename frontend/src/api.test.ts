@@ -6,6 +6,18 @@ describe("api", () => {
     vi.unstubAllGlobals();
   });
 
+  it("keeps profile reuse independent of saving to the material library", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: vi.fn().mockResolvedValue({}) });
+    vi.stubGlobal("fetch", fetchMock);
+    const file = new File(["# Test"], "sample.md");
+    await api.import(file);
+    await api.import(file, false, false);
+    await api.import(file, true, false);
+    expect(fetchMock.mock.calls.map(call => call[0])).toEqual([
+      "/api/import", "/api/import?reuse_profile=false", "/api/import?capture=false&reuse_profile=false",
+    ]);
+  });
+
   it("uploads the photo with the current revision", async () => {
     const response = {
       ok: true,
