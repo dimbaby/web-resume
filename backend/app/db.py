@@ -618,12 +618,14 @@ def create_resume(
 
 
 def get_resume(
-    resume_id: str, *, include_deleted: bool = False
+    resume_id: str, *, include_deleted: bool = False, expected_revision: int | None = None
 ) -> ResumeDocument | None:
     with connect() as connection:
         row = _select_row(connection, resume_id)
     if row is None or (row["deleted_at"] is not None and not include_deleted):
         return None
+    if expected_revision is not None:
+        _check_revision(resume_id, expected_revision, int(row["revision"]))
     return _document_from_row(row)
 
 

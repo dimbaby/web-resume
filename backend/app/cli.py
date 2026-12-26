@@ -17,6 +17,7 @@ from . import db
 from .exchange import clone_sections, group_entries
 from .exporter import export_pdf
 from .main import app
+from .schemas import ResumeDocument
 from .settings import FRONTEND_DIST
 
 
@@ -59,6 +60,7 @@ def arguments(argv: list[str]):
             create.add_argument("--reuse-profile", action="store_true")
             copy = command("duplicate", "复制为独立版本", identity=True)
             copy.add_argument("--name")
+            copy.add_argument("--revision", type=int, help="仅复制指定的当前修订，版本变化时停止")
             rename = command("rename", "重命名", identity=True, revision=True)
             rename.add_argument("--name", required=True)
             save = command("save-item", "把指定经历另存到素材库", identity=True)
@@ -90,6 +92,7 @@ def arguments(argv: list[str]):
             export.add_argument("--language", choices=["zh", "en"], required=True)
         else:
             export.add_argument("--include-profile", action="store_true", help="在交换文件中带上姓名、电话和邮箱")
+            export.add_argument("--revision", type=int, help="仅导出指定的当前修订，版本变化时停止")
     return parser.parse_args(argv)
 
 
@@ -157,7 +160,7 @@ def merge_fields(current: dict, patch: dict) -> dict:
     return result
 
 
-async def render_pdf(resume_id: str, title: str) -> Path:
+async def render_pdf(document: ResumeDocument) -> Path:
     if not (FRONTEND_DIST / "index.html").exists():
         raise ValueError("首次导出 PDF 前请执行 npm run build。")
     # Use an ephemeral loopback port, never an unrelated app or data directory on 8000.
@@ -172,7 +175,7 @@ async def render_pdf(resume_id: str, title: str) -> Path:
                     await task
                     raise RuntimeError("无法启动本地打印服务。")
                 await asyncio.sleep(.01)
-            path, _ = await export_pdf(resume_id, title, origin=origin)
+            path, _ = await export_pdf(document, origin=origin)
             return path
         finally:
             server.should_exit = True
@@ -227,7 +230,7 @@ async def execute(args, client: httpx.AsyncClient):
     if action == "reparse":
         return await request("POST", base + "/reparse")
     if action == "duplicate":
-        return await request("POST", path + "/duplicate", json={"title": args.name})
+        return await request("POST", path + "/duplicate", json={"title": args.name, "revision": args.revision})
     if action == "rename":
         return await request("PATCH", path, json={"title": args.name, "revision": args.revision})
     if action == "add":
@@ -276,17 +279,18 @@ async def execute(args, client: httpx.AsyncClient):
         return await request("POST", url, files=files, params=params)
     if action == "export":
         output = local_path(args.output) if args.output else None
+        revision = {} if library or args.revision is None else {"revision": args.revision}
         if args.format == "pdf":
             from pypdf import PdfReader
-            doc = await request("GET", path)
-            pdf = await render_pdf(identifier, doc["title"])
+            doc = await request("GET", path, params=revision)
+            pdf = await render_pdf(ResumeDocument.model_validate(doc))
             if output:
                 with output.open("xb") as f:
                     f.write(pdf.read_bytes())
             return {"path": str(output or pdf), "pages": len(PdfReader(str(pdf)).pages)}
         params = {"language": language} if library else {"include_profile": args.include_profile}
         data = await request("GET", base + "/export" if library else path + "/exchange",
-                             params={**params, "format": args.format})
+                             params={**params, **revision, "format": args.format})
         if output:
             with output.open("xb") as f:
                 f.write(data)

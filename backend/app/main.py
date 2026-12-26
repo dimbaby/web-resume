@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import ExitStack, asynccontextmanager
 from io import BytesIO
 from pathlib import Path
-from typing import Optional
+from typing import Annotated, Optional
 from uuid import uuid4
 
 from fastapi import (
@@ -252,9 +252,12 @@ def get_material(entry_id: str):
     return entry
 
 
+Revision = Annotated[Optional[int], Query(ge=0)]
+
+
 @app.get("/api/resumes/{resume_id}", response_model=ResumeDocument)
-def get_resume(resume_id: str) -> ResumeDocument:
-    document = db.get_resume(resume_id)
+def get_resume(resume_id: str, revision: Revision = None) -> ResumeDocument:
+    document = db.get_resume(resume_id, expected_revision=revision)
     if document is None:
         raise HTTPException(status_code=404, detail="简历不存在。")
     return document
@@ -280,8 +283,9 @@ def create_resume(data: NewResume):
 
 
 @app.get("/api/resumes/{resume_id}/exchange")
-def export_resume(resume_id: str, format: Format = "json", include_profile: bool = False):
-    return _download(Exchange.from_resume(get_resume(resume_id), include_profile), format)
+def export_resume(resume_id: str, format: Format = "json", include_profile: bool = False,
+                  revision: Revision = None):
+    return _download(Exchange.from_resume(get_resume(resume_id, revision), include_profile), format)
 
 
 def _validated_image_extension(data: bytes) -> str:
@@ -438,18 +442,29 @@ def purge_resume(resume_id: str, revision: int = Query(..., ge=0)) -> Response:
     return Response(status_code=204)
 
 
-@app.post("/api/resumes/{resume_id}/duplicate", response_model=ResumeDocument)
-def duplicate_resume(resume_id: str, request: DuplicateRequest) -> ResumeDocument:
-    document = db.get_resume(resume_id)
-    if document is None:
-        raise HTTPException(status_code=404, detail="简历不存在。")
+def _copy_resume(document: ResumeDocument, title: str) -> ResumeDocument:
     payload = document.model_dump(mode="python")
     payload["id"] = uuid4().hex
-    payload["title"] = request.title or f"{document.title} - 岗位版"
-    payload["source"] = {"filename": document.source.filename, "format": document.source.format}
-    payload.pop("created_at", None)
-    payload.pop("updated_at", None)
+    payload["title"] = title
+    payload["source"]["captured"] = False
     return db.create_resume(payload, capture_library=False)
+
+
+@app.post("/api/resumes/{resume_id}/duplicate", response_model=ResumeDocument)
+def duplicate_resume(resume_id: str, request: DuplicateRequest) -> ResumeDocument:
+    document = get_resume(resume_id, request.revision)
+    return _copy_resume(document, request.title or f"{document.title} - 岗位版")
+
+
+@app.post("/api/resumes/{resume_id}/save-as", response_model=ResumeDocument)
+def save_draft_as(resume_id: str, document: ResumeDocument) -> ResumeDocument:
+    """只创建副本，即使原版本已被修改或移入回收站也不触碰它。"""
+    if resume_id != document.id:
+        raise HTTPException(status_code=400, detail="简历 ID 不一致。")
+    title = document.title.strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="请填写新版本名称。")
+    return _copy_resume(document, title)
 
 
 @app.post("/api/resumes/{resume_id}/photo", response_model=ResumeDocument)
@@ -531,13 +546,11 @@ def get_asset(filename: str) -> FileResponse:
 
 @app.get("/api/resumes/{resume_id}/export/pdf")
 @app.post("/api/resumes/{resume_id}/export/pdf")
-async def create_pdf(resume_id: str) -> FileResponse:
-    document = db.get_resume(resume_id)
-    if document is None:
-        raise HTTPException(status_code=404, detail="简历不存在。")
+async def create_pdf(resume_id: str, revision: Revision = None) -> FileResponse:
+    document = get_resume(resume_id, revision)
     try:
         path, content_disposition = await export_pdf(
-            resume_id, document.title, **getattr(app.state, "print_options", {})
+            document, **getattr(app.state, "print_options", {})
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"PDF 导出失败：{exc}") from exc

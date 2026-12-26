@@ -117,6 +117,58 @@ def test_agent_round_trip_has_no_photo_and_no_implicit_capture(client, format):
     assert client.get(path).json() == saved
 
 
+def test_stale_copy_or_export_is_rejected_before_render(client, monkeypatch, tmp_path):
+    doc = client.post("/api/resumes", json={"title": "本地", "language": "zh"}).json()
+    path = "/api/resumes/" + doc["id"]
+    latest = client.patch(path, json={"title": "另一窗口", "revision": 0}).json()
+    rendered = []
+
+    async def render(snapshot):
+        rendered.append(snapshot)
+        pdf = tmp_path / "snapshot.pdf"
+        pdf.write_bytes(b"%PDF-test")
+        return pdf, "attachment"
+
+    monkeypatch.setattr(main, "export_pdf", render)
+    for response in (
+        client.get(path + "?revision=0"),
+        client.post(path + "/duplicate", json={"title": "错误副本", "revision": 0}),
+        client.get(path + "/exchange?format=json&revision=0"),
+        client.get(path + "/exchange?format=md&revision=0"),
+        client.post(path + "/export/pdf?revision=0"),
+        client.get(path + "/export/pdf?revision=0"),
+    ):
+        assert response.status_code == 409
+        assert response.json()["current_revision"] == 1
+    assert not rendered and len(client.get("/api/resumes").json()) == 1
+    assert client.post(path + "/export/pdf?revision=1").is_success
+    assert rendered[0].model_dump(mode="json") == latest
+    assert client.get(path + "/exchange?revision=1").json()["title"] == "另一窗口"
+    assert client.post(path + "/duplicate", json={"revision": 1}).is_success
+
+
+def test_save_as_keeps_local_profile_layout_and_content_without_overwriting_or_recapturing(client):
+    doc = client.post("/api/import", files={"file": ("sample.md", SAMPLE_MARKDOWN)}).json()
+    path = "/api/resumes/" + doc["id"]
+    materials = client.get("/api/library").json()
+    latest = client.patch(path, json={"title": "另一窗口", "revision": 0}).json()
+    doc["sections"][0]["title"] = "未保存的项目"
+    doc["profile"]["photo_url"] = "/api/assets/draft.png"
+    doc["appearance"]["density"]["font_size_pt"] = 10.1
+    doc["title"] = "我的本地改动"
+    assert client.post(path + "/save-as", json={**doc, "id": "wrong"}).status_code == 400
+    assert client.post(path + "/save-as", json={**doc, "title": " "}).status_code == 422
+    copy = client.post(path + "/save-as", json=doc).json()
+    assert copy["id"] != doc["id"] and copy["revision"] == 0
+    assert copy["source"]["captured"] is False
+    assert all(copy[k] == doc[k] for k in ("title", "sections", "profile", "language", "appearance", "warnings"))
+    assert client.get(path).json() == latest
+    assert client.delete(path + "?revision=1").is_success
+    assert client.post(path + "/save-as", json=doc).is_success
+    assert client.get(path).status_code == 404
+    assert client.get("/api/library").json() == materials
+
+
 def test_invalid_files_do_not_create_partial_records(client):
     invalid = [
         ("bad.json", b'{"schema_version":"2.0","type":"resume","language":"zh","sections":[]}'),
@@ -182,7 +234,12 @@ def test_cli_no_browser_agent_workflow(tmp_path):
     assert run("resume", "get", doc["id"]) == doc
     run("resume", "save-item", copy["id"], "--item", copy["sections"][0]["items"][0]["id"])
     assert len(run("library", "list")) == 2
-    run("resume", "export", copy["id"], "--format", "json", "-o", "副本.json")
+    for action in ["duplicate", "export"]:
+        assert "409" in run("resume", action, copy["id"], "--revision", "0", failed=True)["error"]
+    assert "409" in run("resume", "export", copy["id"], "--format", "md", "--revision", "0",
+                        "-o", "副本.md", failed=True)["error"]
+    assert not (tmp_path / "副本.md").exists()
+    run("resume", "export", copy["id"], "--format", "json", "--revision", "1", "-o", "副本.json")
     assert run("resume", "import", "副本.json")["id"] != copy["id"]
     assert run("resume", "delete", copy["id"], "--revision", "1")["ok"]
     assert run("resume", "restore", copy["id"], "--revision", "2")["revision"] == 3

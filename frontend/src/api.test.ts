@@ -46,11 +46,23 @@ describe("api", () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, blob });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(api.exportPdf("resume-1")).resolves.toBe(pdf);
-    expect(fetchMock).toHaveBeenCalledWith("/api/resumes/resume-1/export/pdf", {
+    await expect(api.exportPdf("resume-1", 0)).resolves.toBe(pdf);
+    expect(fetchMock).toHaveBeenCalledWith("/api/resumes/resume-1/export/pdf?revision=0", {
       method: "POST",
     });
     expect(blob).toHaveBeenCalledOnce();
+  });
+
+  it("checks the displayed revision for copies and portable exports", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false, status: 409, json: async () => ({ detail: "简历已更新" }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const doc = { id: "resume-1", revision: 3, title: "岗位版" } as Parameters<typeof api.exportDocument>[0];
+    await expect(api.duplicate(doc.id, doc.title, doc.revision)).rejects.toMatchObject({ status: 409 });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ title: "岗位版", revision: 3 });
+    await expect(api.exportDocument(doc, "json", false)).rejects.toMatchObject({ status: 409 });
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/resumes/resume-1/exchange?format=json&include_profile=false&revision=3");
   });
 
   it("encodes content library language, kind, and query filters", async () => {

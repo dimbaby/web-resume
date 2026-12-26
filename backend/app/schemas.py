@@ -211,6 +211,7 @@ class LibraryEntry(BaseModel):
 
 class DuplicateRequest(BaseModel):
     title: Optional[str] = None
+    revision: Optional[int] = Field(default=None, ge=0)
 
 
 class RenameRequest(BaseModel):

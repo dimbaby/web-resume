@@ -92,7 +92,8 @@ export const api = {
     downloadExchange("/api/library/export?language=" + language + "&format=" + format,
       "library-" + language + "." + format),
   exportDocument: (doc: ResumeDocument, format: ExchangeFormat, profile: boolean) =>
-    downloadExchange("/api/resumes/" + doc.id + "/exchange?format=" + format + "&include_profile=" + profile,
+    downloadExchange("/api/resumes/" + doc.id + "/exchange?format=" + format + "&include_profile=" + profile +
+      "&revision=" + doc.revision,
       doc.title + "." + format),
   list: () => request<ResumeSummary[]>("/api/resumes"),
   get: (id: string) => request<RevisionedResumeDocument>(`/api/resumes/${id}`),
@@ -140,12 +141,10 @@ export const api = {
     });
     if (!response.ok) throw await responseError(response, "永久删除失败");
   },
-  duplicate: (id: string, title?: string) =>
-    request<ResumeDocument>(`/api/resumes/${id}/duplicate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: title || null }),
-    }),
+  duplicate: (id: string, title: string, revision: number) =>
+    write<ResumeDocument>(`/api/resumes/${id}/duplicate`, { title, revision }),
+  saveAs: (draft: ResumeDocument) =>
+    write<ResumeDocument>(`/api/resumes/${draft.id}/save-as`, draft),
   photo: (id: string, file: File, revision: number) => {
     const form = new FormData();
     form.append("file", file);
@@ -155,8 +154,8 @@ export const api = {
       body: form,
     });
   },
-  exportPdf: async (id: string) => {
-    const response = await fetch(`/api/resumes/${id}/export/pdf`, { method: "POST" });
+  exportPdf: async (id: string, revision: number) => {
+    const response = await fetch(`/api/resumes/${id}/export/pdf?revision=${revision}`, { method: "POST" });
     if (!response.ok) throw await responseError(response, "PDF 导出失败");
     return response.blob();
   },

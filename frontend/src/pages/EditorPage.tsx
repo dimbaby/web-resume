@@ -633,7 +633,7 @@ export function EditorPage() {
       setOperationError("");
       const saved = await flushSave();
       if (!saved) throw new Error("简历尚未加载完成");
-      const copy = await api.duplicate(saved.id, title);
+      const copy = await api.duplicate(saved.id, title, saved.revision);
       navigate(`/edit/${copy.id}`);
     } catch (reason) {
       setOperationError(operationMessage(reason, "复制失败"));
@@ -681,7 +681,7 @@ export function EditorPage() {
     try {
       const saved = await flushSave();
       if (!saved) throw new Error("简历尚未加载完成");
-      const blob = await api.exportPdf(saved.id);
+      const blob = await api.exportPdf(saved.id, saved.revision);
       const url = URL.createObjectURL(blob);
       const link = window.document.createElement("a");
       link.href = url;

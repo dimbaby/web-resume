@@ -4,15 +4,17 @@ from pathlib import Path
 from urllib.parse import quote
 from uuid import uuid4
 
-from playwright.async_api import async_playwright
+from playwright.async_api import Route, async_playwright
 
+from .schemas import ResumeDocument
 from .settings import APP_ORIGIN, CHROME_PATH, EXPORT_DIR, ensure_directories
 
 
 async def export_pdf(
-    resume_id: str, title: str, *, origin: str = APP_ORIGIN, desktop_session: str = ""
+    document: ResumeDocument, *, origin: str = APP_ORIGIN, desktop_session: str = ""
 ) -> tuple[Path, str]:
     ensure_directories()
+    resume_id = document.id
     output_path = EXPORT_DIR / f"{resume_id}-{uuid4().hex}.pdf"
     if not CHROME_PATH:
         raise RuntimeError("未找到 Google Chrome。请设置 CHROME_PATH 指向可执行文件。")
@@ -30,6 +32,12 @@ async def export_pdf(
         )
         page = await browser.new_page(viewport={"width": 1280, "height": 900})
         try:
+            # 打印页仍使用与预览相同的组件，只读取本次已核对过的快照。
+            # 启动浏览器期间原版本可能已被另一个窗口或本地 CLI 改写。
+            async def serve_snapshot(route: Route) -> None:
+                await route.fulfill(json=document.model_dump(mode="json"))
+
+            await page.route(f"{origin}/api/resumes/{resume_id}", serve_snapshot)
             if desktop_session:
                 await page.context.add_cookies([{
                     "name": "webresume", "value": desktop_session, "url": origin + "/",
@@ -90,6 +98,6 @@ async def export_pdf(
         finally:
             await browser.close()
 
-    filename = f"{title or '简历'}.pdf"
+    filename = f"{document.title or '简历'}.pdf"
     content_disposition = f"attachment; filename*=UTF-8''{quote(filename)}"
     return output_path, content_disposition
