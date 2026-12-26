@@ -69,7 +69,7 @@ export function ImportReviewPage() {
         warnings: hasUnresolved
           ? document.warnings
           : document.warnings.filter((warning) => !warning.includes("已放入“待确认内容”") && !/^有 \d+ 段内容无法可靠归类/.test(warning)),
-      });
+      }, { confirmImport: true });
       submitted.current = true;
       navigate(`/edit/${saved.id}`, { replace: true });
     } catch (reason) {
@@ -279,7 +279,9 @@ export function ImportReviewPage() {
                     </option>
                   ))}
                 </select>
-                <small>语言由正文自动识别，可手动更改。</small>
+                <small>{document.source.captured !== false && document.language !== original.current?.language
+                  ? "确认后，未勾选的原文也会按所选语言入库，不翻译正文。"
+                  : "语言由正文自动识别，可手动更改。"}</small>
               </label>
               <label>
                 姓名

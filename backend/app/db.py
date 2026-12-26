@@ -290,12 +290,24 @@ def _library_search_text(
 def _sync_document_to_library(
     connection: sqlite3.Connection,
     document: ResumeDocument,
+    *,
+    skipped_in: ResumeLanguage | None = None,
 ) -> int:
     inserted = 0
     for section in document.sections:
         for item in section.items:
             if not _item_has_content(item):
                 continue
+            if skipped_in is not None:
+                # 仅补上导入时因其他来源已有相同内容而被跳过的原文。
+                # 已被用户修改或移入回收站的素材不能借确认语言重新入库。
+                original_hash = _library_content_hash(section.kind, item, skipped_in)
+                if not connection.execute(
+                    "SELECT 1 FROM library_entries WHERE content_hash = ? "
+                    "AND source_resume_id != ? AND deleted_at IS NULL",
+                    (original_hash, document.id),
+                ).fetchone():
+                    continue
             created_at = utcnow().isoformat()
             cursor = connection.execute(
                 """
@@ -564,11 +576,10 @@ def _write_document(
         row = _select_row(connection, document.id)
         current = int(row["revision"]) if row is not None else previous_revision
         raise RevisionConflictError(document.id, previous_revision, current)
-    _sync_library_source_language(connection, document)
 
 
 def save_resume(
-    document: ResumeDocument, expected_revision: int | None = None
+    document: ResumeDocument, expected_revision: int | None = None, *, confirm_import: bool = False
 ) -> ResumeDocument:
     expected = document.revision if expected_revision is None else expected_revision
     with connect() as connection:
@@ -586,6 +597,13 @@ def save_resume(
         saved.revision = current_revision + 1
         saved.deleted_at = None
         _write_document(connection, saved, current_revision)
+        if saved.language != current.language:
+            _sync_library_source_language(connection, saved)
+            if (confirm_import and current_revision == 0 and current.source.captured
+                    and current.source.format != "manual"):
+                # 使用筛选和校正前的完整快照，而不是本版保留的子集。
+                original = current.model_copy(update={"language": saved.language})
+                _sync_document_to_library(connection, original, skipped_in=current.language)
     return saved
 
 

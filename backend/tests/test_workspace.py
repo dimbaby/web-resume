@@ -71,6 +71,43 @@ def test_material_lifecycle_conflicts_and_independent_version(client):
     assert client.get("/api/resumes/" + created["id"]).json() == created
 
 
+def test_confirm_language_after_reimport_keeps_both_full_libraries(client):
+    def upload():
+        return client.post("/api/import", files={"file": ("sample.md", SAMPLE_MARKDOWN)}).json()
+
+    first = upload()
+    existing = client.get("/api/library?language=zh").json()
+    version_only = client.post("/api/import?capture=false", files={"file": ("sample.md", SAMPLE_MARKDOWN)}).json()
+    version_only["language"] = "en"
+    client.put("/api/resumes/" + version_only["id"] + "?confirm_import=true", json=version_only).raise_for_status()
+    assert client.get("/api/library?language=en").json() == []
+    second = upload()
+    assert len(existing) > 1 and client.get("/api/library").json() == existing
+    second.update(language="en", sections=second["sections"][:1])
+    path = "/api/resumes/" + second["id"] + "?confirm_import=true"
+    assert client.put(path, json=second).status_code == 200
+    assert client.get("/api/library?language=zh").json() == existing
+    english = client.get("/api/library?language=en").json()
+    assert len(english) == len(existing)
+    assert all(entry["source_resume_id"] == second["id"] for entry in english)
+    assert client.get("/api/resumes/" + first["id"]).json() == first
+    assert client.put(path, json=second).status_code == 409
+    assert client.get("/api/library?language=en").json() == english
+
+
+@pytest.mark.parametrize("query", ["?capture=false", ""])
+def test_import_confirmation_does_not_recapture_skipped_or_deleted_content(client, query):
+    doc = client.post("/api/import" + query, files={"file": ("example.md", SAMPLE_MARKDOWN)}).json()
+    entries = client.get("/api/library").json()
+    if not query:
+        client.delete("/api/library/" + entries[0]["id"] + "?revision=0").raise_for_status()
+        client.put("/api/library/" + entries[1]["id"], json={**example(), "revision": 0}).raise_for_status()
+    doc.update(language="en", sections=[])
+    client.put("/api/resumes/" + doc["id"] + "?confirm_import=true", json=doc).raise_for_status()
+    assert len(client.get("/api/library?language=en").json()) == max(0, len(entries) - 2)
+    assert len(client.get("/api/library?language=zh").json()) == (1 if entries else 0)
+
+
 def test_edited_import_is_not_relabelled_or_replaced_by_later_saves(client):
     doc = client.post("/api/import", files={"file": ("example.md", SAMPLE_MARKDOWN)}).json()
     entry = client.get("/api/library").json()[0]

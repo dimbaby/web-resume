@@ -392,12 +392,14 @@ async def import_resume(file: UploadFile = File(...),
 
 
 @app.put("/api/resumes/{resume_id}", response_model=ResumeDocument)
-def update_resume(resume_id: str, document: ResumeDocument) -> ResumeDocument:
+def update_resume(
+    resume_id: str, document: ResumeDocument, confirm_import: bool = False
+) -> ResumeDocument:
     if resume_id != document.id:
         raise HTTPException(status_code=400, detail="简历 ID 不一致。")
     if "revision" not in document.model_fields_set:
         raise HTTPException(status_code=422, detail="保存简历时必须提供 revision。")
-    return db.save_resume(document)
+    return db.save_resume(document, confirm_import=confirm_import)
 
 
 @app.patch("/api/resumes/{resume_id}", response_model=ResumeDocument)

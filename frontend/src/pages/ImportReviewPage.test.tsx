@@ -88,6 +88,15 @@ describe("ImportReviewPage", () => {
 
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+  it("makes a language correction explicit only when confirming the import", async () => {
+    renderPage();
+    fireEvent.change(await screen.findByLabelText("简历语言"), { target: { value: "en" } });
+    expect(screen.getByText(/不翻译正文/)).toBeVisible();
+    fireEvent.click(screen.getByText("确认并进入编辑"));
+    await screen.findByText("详细编辑页");
+    expect(apiMock.save).toHaveBeenCalledWith(expect.objectContaining({ language: "en" }), { confirmImport: true });
+  });
+
   it("preserves an edited bullet and its siblings when moving into an excluded module", async () => {
     const source = structuredClone(document);
     const moved = source.sections[1].items[0];

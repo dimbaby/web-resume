@@ -107,8 +107,8 @@ export const api = {
     return request<RevisionedResumeDocument>(versionOnly ? "/api/import?capture=false" : "/api/import",
       { method: "POST", body: form });
   },
-  save: (document: RevisionedResumeDocument) =>
-    request<RevisionedResumeDocument>(`/api/resumes/${document.id}`, {
+  save: (document: RevisionedResumeDocument, options?: { confirmImport: boolean }) =>
+    request<RevisionedResumeDocument>("/api/resumes/" + document.id + (options?.confirmImport ? "?confirm_import=true" : ""), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(document),
