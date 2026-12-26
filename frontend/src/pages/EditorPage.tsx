@@ -197,6 +197,11 @@ export function EditorPage() {
   const [document, setDocument] = useState<RevisionedResumeDocument | null>(null);
   const [undo, setUndo] = useState<UndoAction | null>(null);
   const [pageCount, setPageCount] = useState(0);
+  const [previewError, setPreviewError] = useState("");
+  const reportPageCount = useCallback((count: number) => {
+    setPageCount(count);
+    setPreviewError("");
+  }, []);
   const { panelRef, canvasRef, zoom: previewZoom, change: changePreviewZoom, autoFit, fitting } =
     usePreviewZoom(document?.id);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -840,11 +845,12 @@ export function EditorPage() {
         <button
           type="button"
           className="primary-button"
-          disabled={exporting || pageCount === 0 || !!problem}
+          disabled={exporting || pageCount === 0 || !!problem || !!previewError}
+          title={previewError || undefined}
           onClick={downloadPdf}
         >
           <Download size={16} />
-          {exporting ? "正在导出…" : pageCount === 0 ? "正在排版…" : "导出 PDF"}
+          {exporting ? "正在导出…" : previewError ? "预览异常" : pageCount === 0 ? "正在排版…" : "导出 PDF"}
         </button>
       </header>
 
@@ -1470,7 +1476,8 @@ export function EditorPage() {
             <PagedPreview
               document={document}
               zoom={previewZoom}
-              onPageCount={setPageCount}
+              onPageCount={reportPageCount}
+              onError={setPreviewError}
             />
           </div>
         </section>

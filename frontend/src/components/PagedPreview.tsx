@@ -115,6 +115,13 @@ export function PagedPreview({ document, zoom = 1, onPageCount, onReady, onError
         if (current.current) release(current.current);
         current.current = pending;
         pending = null;
+        const photos = targetRef.current.querySelectorAll("img");
+        if (profile.photo_url && (!photos.length || Array.from(photos).some(img => !img.naturalWidth))) {
+          const message = "照片未能加载。请重试，或在「基本信息」中替换或去掉照片后再导出。";
+          setError(message);
+          onError?.(message);
+          return;
+        }
         onPageCount?.(flow.total);
         onReady?.();
       } catch {

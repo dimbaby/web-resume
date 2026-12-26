@@ -74,6 +74,31 @@ describe("PagedPreview", () => {
     await expect(waitForImages(container)).resolves.toBeUndefined();
   });
 
+  it("keeps the text preview visible and blocks readiness when the photo fails", async () => {
+    const onError = vi.fn();
+    const onReady = vi.fn();
+    const onPageCount = vi.fn();
+    const doc = { ...resumeDocument, profile: { ...resumeDocument.profile, photo_url: "/api/assets/example.png" } };
+    let loaded = false;
+    previewMock.mockImplementation(async (_content: string, _stylesheets: unknown[], target: HTMLElement) => {
+      const image = document.createElement("img");
+      Object.defineProperties(image, { complete: { value: true }, naturalWidth: { value: loaded ? 100 : 0 } });
+      target.append("仍可检查正文", image);
+      return { total: 1 };
+    });
+    render(<PagedPreview document={doc} onPageCount={onPageCount} onReady={onReady} onError={onError} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("照片未能加载");
+    expect(screen.getByText("仍可检查正文")).toBeVisible();
+    expect(onPageCount).toHaveBeenLastCalledWith(0);
+    expect(onReady).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledOnce();
+    loaded = true;
+    fireEvent.click(screen.getByText("重试排版"));
+    await waitFor(() => expect(onReady).toHaveBeenCalledOnce());
+    expect(onPageCount).toHaveBeenLastCalledWith(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("injects dynamic page margins into the Paged.js layout pass", async () => {
     previewMock.mockImplementation(
       async (_content: string, _stylesheets: unknown[], target: HTMLElement) => {

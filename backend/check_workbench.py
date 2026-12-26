@@ -16,6 +16,7 @@ from zipfile import ZipFile
 
 import httpx
 import uvicorn
+from PIL import Image
 from playwright.sync_api import Page, expect, sync_playwright
 from pypdf import PdfReader
 
@@ -90,6 +91,19 @@ def check_versions(page: Page, client: httpx.Client, path: str):
 
 def check_preview(page: Page):
     button(page, "基本信息").click()
+    # 只阻断当前预览窗口的请求，后端和随后启动的打印窗口仍然使用真实的本地照片。
+    photo = BytesIO()
+    Image.new("RGB", (60, 84), "#42648d").save(photo, format="PNG")
+    page.route("**/api/assets/*", lambda route: route.fulfill(status=404, body=""))
+    page.locator('input[accept*="image/png"]').set_input_files({
+        "name": "example.png", "mimeType": "image/png", "buffer": photo.getvalue(),
+    })
+    expect(page.locator(".preview-error")).to_contain_text("照片未能加载")
+    expect(button(page, "预览异常")).to_be_disabled()
+    page.unroute("**/api/assets/*")
+    button(page, "重试排版").click()
+    expect(button(page, "导出 PDF")).to_be_enabled()
+    expect(page.locator(".paged-target img").first).to_have_js_property("naturalWidth", 60)
     styles = page.locator("style[data-pagedjs-inserted-styles]")
     initial = styles.count()
     assert initial > 0
@@ -104,6 +118,7 @@ def check_preview(page: Page):
         button(page, "导出 PDF").click()
     pdf = PdfReader(BytesIO(event.value.path().read_bytes()))
     assert len(pdf.pages) == pages > 0
+    assert len(pdf.pages[0].images) > 0
     assert all(abs(p.mediabox.width - 595) < 2 and abs(p.mediabox.height - 842) < 2 for p in pdf.pages)
     text = "".join(p.extract_text() for p in pdf.pages)
     assert "Example-3" in text and "model_v2_test" in text
@@ -162,7 +177,7 @@ def main():
                 check_versions(page, client, path)
                 print("导入预选、素材保留与按需加载：通过")
                 check_preview(page)
-                print("连续编辑、预览与可搜索 A4 PDF：通过")
+                print("照片异常与重试、连续编辑、预览与含照片的可搜索 A4 PDF：通过")
                 check_conflict(page, client, path)
                 print("CLI 冲突、草稿下载与独立另存：通过")
                 check_restore(page, client, path)
