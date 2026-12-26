@@ -139,6 +139,7 @@ def check_conflict(page: Page, client: httpx.Client, path: str):
     assert packet["title"] == "浏览器草稿" and "photo_url" not in packet["profile"]
     button(page, "另存为新版本").click()
     button(page, "确认另存").click()
+    expect(page.get_by_role("dialog", name="保留本页修改")).not_to_be_visible()
     expect(page.get_by_label("版本名称", exact=True)).to_have_value("浏览器草稿 - 本地修改")
     assert client.get(path).raise_for_status().json()["title"] == "CLI 已更新"
     button(page, "返回版本库").click()
