@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app import backup, db, main
+from backend.app.schemas import Material
 from backend.tests.fixtures import build_sample_docx
 
 
@@ -194,6 +195,25 @@ def test_database_backup_and_restore(tmp_path, monkeypatch) -> None:
     assert db.get_resume(original.id).revision > first_restored_revision
 
 
+def test_repeat_restore_never_reuses_a_material_revision_without_resumes(tmp_path, monkeypatch):
+    configure_storage(tmp_path, monkeypatch)
+    material = Material.model_validate({
+        "language": "zh", "section_kind": "project", "section_title": "项目",
+        "item": {"title": [{"text": "独立素材"}]},
+    })
+    entry = db.save_material(material)
+    source = db.backup_database()
+    monkeypatch.setattr(db.time, "time_ns", lambda: 1234567890000000)
+    db.restore_database(source)
+    first = db.get_material(entry.id)
+    edited = db.save_material(material, entry.id, first.revision)
+    db.restore_database(source)
+    second = db.get_material(entry.id)
+    assert second.revision > edited.revision
+    with pytest.raises(db.LibraryError, match="素材已被修改"):
+        db.save_material(material, entry.id, first.revision)
+
+
 def test_full_backup_api_restores_database_assets_and_uploads(
     tmp_path, monkeypatch
 ) -> None:
@@ -339,6 +359,41 @@ def test_restore_attachment_failure_rolls_back_database_and_files(
             "restore-quarantine-*/assets/current-only.txt"
         )
     )
+
+
+def test_rollback_quarantines_attachments_only_present_in_incoming_backup(
+    tmp_path, monkeypatch
+) -> None:
+    configure_storage(tmp_path, monkeypatch)
+    document = create_document()
+    assets = tmp_path / "assets"
+    uploads = tmp_path / "uploads"
+    backups = tmp_path / "backups"
+    incoming = tmp_path / "incoming"
+    incoming.mkdir()
+    (incoming / "new.png").write_bytes(b"incoming-only")
+    (incoming / "shared.png").write_bytes(b"incoming-shared")
+    (uploads / "source.md").write_bytes(b"source")
+    source = backup.create_full_backup(backup_dir=backups, asset_dir=incoming, upload_dir=uploads)
+    (assets / "shared.png").write_bytes(b"original")
+    (assets / "old.png").write_bytes(b"original-only")
+    before = db.save_resume(document.model_copy(update={"title": "恢复前"}))
+    original = backup._commit_staged_file
+
+    def fail_on_upload(source_path, target):
+        if target.name == "source.md" and (assets / "shared.png").read_bytes() == b"incoming-shared":
+            raise OSError("模拟原件写入失败")
+        original(source_path, target)
+
+    monkeypatch.setattr(backup, "_commit_staged_file", fail_on_upload)
+    with pytest.raises(backup.BackupArchiveError, match="已自动回滚"):
+        backup.restore_full_backup(source, backup_dir=backups, asset_dir=assets, upload_dir=uploads)
+
+    assert db.get_resume(document.id).title == before.title
+    assert {path.name: path.read_bytes() for path in assets.iterdir()} == {
+        "shared.png": b"original", "old.png": b"original-only",
+    }
+    assert next(backups.glob("rollback-quarantine-*/assets/new.png")).read_bytes() == b"incoming-only"
 
 
 @pytest.mark.parametrize(

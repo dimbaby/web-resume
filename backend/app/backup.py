@@ -456,6 +456,18 @@ def restore_full_backup(
             )
         except Exception as exc:
             rollback_error = exc
+        # 已写入的新增照片、原件和写到一半的临时文件不在旧快照里。
+        # 必须一起移出活动目录，避免下次备份把其他资料库的内容带入。
+        try:
+            _quarantine_unlisted_files(
+                safety_prepared,
+                asset_dir=asset_dir,
+                upload_dir=upload_dir,
+                quarantine_root=backup_dir / f"rollback-quarantine-{uuid4().hex}",
+            )
+        except Exception as exc:
+            if rollback_error is None:
+                rollback_error = exc
         try:
             _restore_quarantined_files(quarantined)
         except Exception as exc:

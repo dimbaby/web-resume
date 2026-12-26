@@ -835,19 +835,26 @@ def snapshot_existing_database(destination: Path | None = None) -> Path:
     return target
 
 
+def _maximum_revision(connection: sqlite3.Connection) -> int:
+    row = connection.execute(
+        "SELECT MAX(value) FROM (SELECT MAX(revision) AS value FROM resumes "
+        "UNION ALL SELECT MAX(revision) FROM library_entries)"
+    ).fetchone()
+    return int(row[0]) if row[0] is not None else -1
+
+
 def bump_all_revisions(minimum_revision: int = 0) -> int:
     with connect() as connection:
         connection.execute("BEGIN IMMEDIATE")
         rows = connection.execute(
             "SELECT id, payload, revision, deleted_at FROM resumes ORDER BY id"
         ).fetchall()
-        current_max = max((int(row["revision"]) for row in rows), default=-1)
         first_revision = max(
             time.time_ns() // 1_000_000,
-            current_max + 1,
+            _maximum_revision(connection) + 1,
             minimum_revision,
         )
-        connection.execute("UPDATE library_entries SET revision = revision + ?", (first_revision,))
+        connection.execute("UPDATE library_entries SET revision = ?", (first_revision,))
         for offset, row in enumerate(rows):
             revision = first_revision + offset
             payload = json.loads(row["payload"])
@@ -866,16 +873,15 @@ def restore_database(source_path: Path) -> Path:
     if source_path.resolve() == DB_PATH.resolve():
         raise ValueError("不能从正在使用的数据库自身执行恢复。")
 
-    with connect() as connection:
-        row = connection.execute("SELECT MAX(revision) FROM resumes").fetchone()
-        previous_max_revision = int(row[0]) if row and row[0] is not None else -1
-
     timestamp = utcnow().strftime("%Y%m%dT%H%M%SZ")
     safety_backup = backup_database(
         DB_PATH.parent
         / "backups"
         / f"pre-restore-{timestamp}-{uuid4().hex[:8]}.sqlite3"
     )
+    # backup_database 已初始化旧版表结构。即使只有素材，也要使旧窗口的写入失效。
+    with connect() as connection:
+        previous_max_revision = _maximum_revision(connection)
     try:
         with closing(sqlite3.connect(source_path)) as source, connect() as destination:
             source.backup(destination)
