@@ -50,6 +50,7 @@
 .archive-heading h1 { color: var(--ink); font-size: 30px; letter-spacing: -.035em; margin: 0; }
 .archive-heading .count-pill { font-size: 14px; padding: 2px 9px; background: var(--tint); color: var(--accent); border-radius: 9px; }
 .archive-heading button { margin-left: auto; }
+.archive :is(.notice-banner,.error-banner), .home-page .modal-card p { overflow-wrap: anywhere; }
 .archive :is(.notice-banner,.error-banner) { margin-top: 16px; }
 .recent-resume {
   margin-top: 24px;

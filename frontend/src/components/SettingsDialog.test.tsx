@@ -89,3 +89,17 @@ it("does not show an unconfirmed setting after a failed write", async () => {
   fireEvent.click(screen.getByRole("switch"));
   await waitFor(() => expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false"));
 });
+
+it("does not invite a second restore if only the settings refresh failed", async () => {
+  const events = open();
+  await screen.findByText(info.path);
+  vi.mocked(api.settings).mockRejectedValueOnce(new Error("读取失败"));
+  vi.mocked(api.restoreSnapshot).mockResolvedValue({ safety_backup: "safety.zip" });
+  fireEvent.click(screen.getByText("备份与恢复", { selector: "button" }));
+  fireEvent.click(screen.getByText("恢复"));
+  fireEvent.click(screen.getByText("备份并恢复"));
+  expect(await screen.findByRole("status")).toHaveTextContent("无需重复恢复");
+  expect(screen.getByRole("status")).toHaveTextContent("backups/safety.zip");
+  expect(events.onRestored).toHaveBeenCalledOnce();
+  expect(api.restoreSnapshot).toHaveBeenCalledOnce();
+});

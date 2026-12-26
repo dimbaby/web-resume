@@ -67,8 +67,13 @@ export function SettingsDialog({ onClose, onRestored }: { onClose: () => void; o
       const result = await api.restoreSnapshot(snapshot.name);
       setConfirm(undefined);
       onRestored();
-      setInfo(await api.settings());
-      return "恢复成功。恢复前的资料已保存为 " + result.safety_backup;
+      const success = "恢复成功。恢复前的资料已保存为 backups/" + result.safety_backup;
+      try {
+        setInfo(await api.settings());
+        return success;
+      } catch {
+        return success + "。未能刷新备份列表，请重新打开设置查看，无需重复恢复。";
+      }
     });
   }
   return <div className="modal-backdrop">

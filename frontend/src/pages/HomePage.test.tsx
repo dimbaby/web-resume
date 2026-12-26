@@ -4,7 +4,9 @@ import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { api } from "../api";
 import { ArchiveNavigation, HomePage } from "./HomePage";
 
-vi.mock("../api", () => ({ api: { list: vi.fn(), trash: vi.fn(), get: vi.fn() } }));
+vi.mock("../api", () => ({ api: {
+  list: vi.fn(), trash: vi.fn(), get: vi.fn(), restoreBackup: vi.fn(), backup: vi.fn(),
+} }));
 
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
@@ -42,6 +44,32 @@ describe("版本库", () => {
     openLibrary();
     expect(await screen.findByText("导入第一份简历")).toBeInTheDocument();
     expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it("keeps restore modal open during recovery and reports the safety backup", async () => {
+    vi.mocked(api.list).mockResolvedValue([]);
+    vi.mocked(api.trash).mockResolvedValue([]);
+    let finish!: (result: Awaited<ReturnType<typeof api.restoreBackup>>) => void;
+    vi.mocked(api.restoreBackup).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const { container } = openLibrary();
+    await screen.findByText("导入第一份简历");
+    const file = new File(["backup"], "备份.zip");
+    const input = container.querySelector<HTMLInputElement>('input[accept*=".zip"]')!;
+    fireEvent.change(input, { target: { files: [file] } });
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("备份.zip");
+    const start = screen.getByText("开始恢复");
+    fireEvent.click(start);
+    expect(start).toBeDisabled();
+    expect(screen.getByText("取消")).toBeDisabled();
+    fireEvent.click(start);
+    fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("请勿关闭窗口");
+    expect(api.restoreBackup).toHaveBeenCalledOnce();
+    await act(async () => finish({ status: "ok", restored_files: 3, quarantined_files: 2, safety_backup: "before.zip" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("已恢复 3 个附件");
+    expect(screen.getByRole("status")).toHaveTextContent("2 个原附件已隔离保留");
+    expect(screen.getByRole("status")).toHaveTextContent("backups/before.zip");
   });
 
   const doc = {

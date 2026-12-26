@@ -60,6 +60,8 @@ export function HomePage() {
   const [deleteTarget, setDeleteTarget] = useState<ResumeSummary | null>(null);
   const [purgeTarget, setPurgeTarget] = useState<ResumeSummary | null>(null);
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const restoreRef = useRef<HTMLInputElement>(null);
   const homeRef = useRef<HTMLElement>(null);
@@ -198,6 +200,9 @@ export function HomePage() {
   }
 
   async function downloadBackup() {
+    if (backingUp || restoring) return;
+    setBackingUp(true);
+    setNotice("");
     setError("");
     try {
       const backup = await api.backup();
@@ -212,19 +217,28 @@ export function HomePage() {
       setNotice("备份文件已生成。");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "备份失败");
+    } finally {
+      setBackingUp(false);
     }
   }
 
   async function restoreBackup(file: File) {
+    if (restoring || backingUp) return;
+    setRestoring(true);
+    setNotice("");
     setError("");
     try {
-      await api.restoreBackup(file);
+      const result = await api.restoreBackup(file);
       setRestoreEpoch((epoch) => epoch + 1);
+      resetFilters();
       await refreshLibrary(true);
-      setNotice("备份已恢复，恢复前的数据也已自动创建安全备份。");
+      setNotice("恢复完成，已恢复 " + result.restored_files + " 个附件。" +
+        (result.quarantined_files ? "另有 " + result.quarantined_files + " 个原附件已隔离保留。" : "") +
+        "恢复前的安全备份：backups/" + result.safety_backup);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "恢复备份失败");
     } finally {
+      setRestoring(false);
       setRestoreFile(null);
       if (restoreRef.current) restoreRef.current.value = "";
     }
@@ -284,13 +298,13 @@ export function HomePage() {
         </nav>
         <nav aria-label="数据管理">
           <span>数据管理</span>
-          <button onClick={() => void downloadBackup()}>
-            <DatabaseBackup size={18} /> 备份数据
+          <button disabled={backingUp || restoring} onClick={() => void downloadBackup()}>
+            <DatabaseBackup size={18} /> {backingUp ? "正在备份…" : "备份数据"}
           </button>
-          <button onClick={() => restoreRef.current?.click()}>
+          <button disabled={importing || backingUp || restoring} onClick={() => restoreRef.current?.click()}>
             <ArchiveRestore size={18} /> 恢复备份
           </button>
-          <button data-workspace-settings disabled={importing} onClick={() => setSettings(true)}>
+          <button data-workspace-settings disabled={importing || restoring || backingUp} onClick={() => setSettings(true)}>
             <Settings size={18} /> 设置
           </button>
         </nav>
@@ -302,6 +316,9 @@ export function HomePage() {
         onClose={() => setCreating(null)} />}
       {settings && <SettingsDialog onClose={() => setSettings(false)} onRestored={() => {
         setRestoreEpoch((value) => value + 1);
+        resetFilters();
+        setNotice("");
+        setError("");
         void refreshLibrary(true);
       }} />}
       {materials ? <MaterialsPanel key={restoreEpoch} onCreate={setCreating} message={error || notice} /> :
@@ -476,17 +493,14 @@ export function HomePage() {
       {restoreFile && (
         <ConfirmDialog
           title="恢复这份备份？"
-          message="当前版本库会先自动创建安全备份，再恢复所选文件中的简历、照片和上传原件。"
+          message={"将用「" + restoreFile.name + "」替换当前简历、素材、回收站、照片和原件，不会合并。恢复前会自动备份。请先暂停其他窗口和 Agent 的编辑。"}
+          pending={restoring ? "正在校验、备份并恢复资料库，请勿关闭窗口…" : undefined}
           confirmLabel="开始恢复"
           onCancel={() => {
             setRestoreFile(null);
             if (restoreRef.current) restoreRef.current.value = "";
           }}
-          onConfirm={() => {
-            const file = restoreFile;
-            setRestoreFile(null);
-            void restoreBackup(file);
-          }}
+          onConfirm={() => void restoreBackup(restoreFile)}
         />
       )}
 
