@@ -4,6 +4,7 @@ type Props = {
   title: string;
   message: string;
   confirmLabel: string;
+  destructive?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 };
@@ -12,6 +13,7 @@ export function ConfirmDialog({
   title,
   message,
   confirmLabel,
+  destructive = true,
   onCancel,
   onConfirm,
 }: Props) {
@@ -39,7 +41,7 @@ export function ConfirmDialog({
           >
             取消
           </button>
-          <button type="button" className="danger-button" onClick={onConfirm}>
+          <button type="button" className={destructive ? "danger-button" : "primary-button"} onClick={onConfirm}>
             {confirmLabel}
           </button>
         </div>

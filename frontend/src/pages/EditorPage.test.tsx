@@ -1,14 +1,16 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
+import { createMemoryRouter, RouterProvider, useNavigate } from "react-router-dom";
 import { ApiError } from "../api";
 import type { LibraryEntry, ResumeDocument } from "../types";
 import { EditorPage } from "./EditorPage";
+import { useDOMRequest } from "../test/router";
 
 const apiMock = vi.hoisted(() => ({
   get: vi.fn(),
   save: vi.fn(),
+  saveAs: vi.fn(),
   duplicate: vi.fn(),
   photo: vi.fn(),
   exportPdf: vi.fn(),
@@ -167,15 +169,12 @@ function RouteSwitch() {
 }
 
 function renderEditor() {
-  return render(
-    <MemoryRouter initialEntries={["/edit/resume-1"]}>
-      <RouteSwitch />
-      <Routes>
-        <Route path="/edit/:id" element={<EditorPage />} />
-        <Route path="/" element={<div>版本库首页</div>} />
-      </Routes>
-    </MemoryRouter>,
-  );
+  const router = createMemoryRouter([
+    { path: "/edit/:id", element: <><RouteSwitch /><EditorPage /></> },
+    { path: "/", element: <div>版本库首页</div> },
+  ], { initialEntries: ["/", "/edit/resume-1"] });
+  render(<RouterProvider router={router} />);
+  return router;
 }
 
 function deferred<T>() {
@@ -190,6 +189,7 @@ function deferred<T>() {
 
 describe("EditorPage reliability", () => {
   beforeEach(() => {
+    useDOMRequest();
     apiMock.get.mockResolvedValue(cloneDocument());
     apiMock.save.mockImplementation(async (document: ResumeDocument) => ({
       ...document,
@@ -197,6 +197,7 @@ describe("EditorPage reliability", () => {
       updated_at: "2026-01-02T00:00:00Z",
     }));
     apiMock.duplicate.mockReset();
+    apiMock.saveAs.mockReset();
     apiMock.photo.mockReset();
     apiMock.exportPdf.mockReset();
     apiMock.library.mockReset().mockResolvedValue([structuredClone(libraryEntry)]);
@@ -205,6 +206,7 @@ describe("EditorPage reliability", () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
     vi.clearAllMocks();
   });
@@ -307,6 +309,31 @@ describe("EditorPage reliability", () => {
     expect(await screen.findByText("版本库首页")).toBeInTheDocument();
   });
 
+  it("saves immediately on keyboard shortcut or window blur, never retrying a conflict automatically", async () => {
+    vi.useFakeTimers();
+    renderEditor();
+    await act(async () => undefined);
+    const title = screen.getByDisplayValue("初始版本");
+    fireEvent.change(title, { target: { value: "立即保存" } });
+    expect(fireEvent.keyDown(title, { metaKey: true, key: "s" })).toBe(false);
+    await act(async () => undefined);
+    expect(apiMock.save).toHaveBeenCalledOnce();
+    fireEvent.change(title, { target: { value: "离开窗口" } });
+    fireEvent.blur(window);
+    await act(async () => undefined);
+    expect(apiMock.save).toHaveBeenCalledTimes(2);
+    apiMock.save.mockRejectedValueOnce(new ApiError("冲突", 409));
+    fireEvent.change(title, { target: { value: "继续修改" } });
+    fireEvent.keyDown(title, { ctrlKey: true, key: "s" });
+    await act(async () => undefined);
+    fireEvent.change(title, { target: { value: "保持本地" } });
+    fireEvent.blur(window);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(apiMock.save).toHaveBeenCalledTimes(3);
+    expect(title).toHaveValue("保持本地");
+    expect(screen.getByRole("alert")).toHaveTextContent("保存冲突");
+  });
+
   it("flushes the previous resume before a route parameter switch", async () => {
     apiMock.get.mockImplementation(async (id: string) =>
       id === "resume-2"
@@ -343,6 +370,91 @@ describe("EditorPage reliability", () => {
     expect(await screen.findByText(/保存冲突/)).toBeInTheDocument();
     expect(screen.getByDisplayValue("保留在编辑器里的内容")).toBeInTheDocument();
     expect(screen.queryByText("版本库首页")).not.toBeInTheDocument();
+  });
+
+  it("keeps edits on browser back and saves the newest local version independently", async () => {
+    apiMock.save.mockRejectedValueOnce(new ApiError("版本冲突", 409));
+    apiMock.saveAs.mockImplementationOnce(async doc => ({ ...doc, revision: 0, id: "fresh" }));
+    const router = renderEditor();
+    const title = await screen.findByDisplayValue("初始版本");
+    fireEvent.change(title, { target: { value: "冲突前编辑" } });
+    await act(async () => { await router.navigate(-1); });
+    expect(await screen.findByRole("alert")).toHaveTextContent("保存冲突");
+    fireEvent.change(title, { target: { value: "冲突后继续编辑" } });
+    await act(async () => { await router.navigate(-1); });
+    expect(router.state.location.pathname).toBe("/edit/resume-1");
+    expect(apiMock.save).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByText("另存为新版本"));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByLabelText("版本名称")).toHaveValue("冲突后继续编辑 - 本地修改");
+    fireEvent.click(dialog.getByText("确认另存"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/edit/fresh"));
+    expect(apiMock.saveAs).toHaveBeenCalledWith(expect.objectContaining({
+      title: "冲突后继续编辑 - 本地修改", profile: baseDocument.profile, sections: baseDocument.sections,
+    }));
+    expect(apiMock.save).toHaveBeenCalledOnce();
+    expect(apiMock.get).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(await screen.findByDisplayValue("冲突后继续编辑 - 本地修改")).toBeVisible();
+    expect(screen.getByText("已保存")).toBeVisible();
+  });
+
+  it("does not drop local data if loading the newest revision fails", async () => {
+    apiMock.save.mockRejectedValueOnce(new ApiError("冲突", 409));
+    renderEditor();
+    const title = await screen.findByDisplayValue("初始版本");
+    fireEvent.change(title, { target: { value: "仍需保留" } });
+    fireEvent.click(screen.getByLabelText("返回版本库"));
+    fireEvent.click(await screen.findByText("载入最新版"));
+    fireEvent.click(screen.getByText("取消"));
+    expect(apiMock.get).toHaveBeenCalledOnce();
+    apiMock.get.mockRejectedValueOnce(new Error("服务不可用"));
+    fireEvent.click(screen.getByText("载入最新版"));
+    fireEvent.click(screen.getByText("放弃修改并载入"));
+    await screen.findByText(/载入失败/);
+    expect(title).toHaveValue("仍需保留");
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+    apiMock.get.mockResolvedValueOnce({ ...cloneDocument(), revision: 7, title: "已同步" });
+    fireEvent.click(screen.getByText("载入最新版"));
+    fireEvent.click(screen.getByText("放弃修改并载入"));
+    await screen.findByDisplayValue("已同步");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+  });
+
+  it("can retry after a temporary interruption and leave normally", async () => {
+    apiMock.save.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    renderEditor();
+    const title = await screen.findByDisplayValue("初始版本");
+    fireEvent.change(title, { target: { value: "离线编辑" } });
+    fireEvent.click(screen.getByLabelText("返回版本库"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("无法连接本地服务");
+    fireEvent.click(screen.getByText("重试保存"));
+    await screen.findByText("已保存");
+    expect(apiMock.save).toHaveBeenCalledTimes(2);
+    expect(apiMock.save).toHaveBeenLastCalledWith(expect.objectContaining({ title: "离线编辑" }));
+    fireEvent.click(screen.getByLabelText("返回版本库"));
+    expect(await screen.findByText("版本库首页")).toBeVisible();
+  });
+
+  it("recovers a missing document without recreating the original", async () => {
+    apiMock.save.mockRejectedValueOnce(new ApiError("不存在", 404));
+    apiMock.saveAs.mockRejectedValueOnce(new Error("存储空间不足"));
+    renderEditor();
+    const title = await screen.findByDisplayValue("初始版本");
+    fireEvent.change(title, { target: { value: "本地未保存" } });
+    fireEvent.click(screen.getByLabelText("返回版本库"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("原版本已移除");
+    expect(screen.queryByText("载入最新版")).toBeNull();
+    fireEvent.click(screen.getByText("另存为新版本"));
+    fireEvent.click(screen.getByText("确认另存"));
+    expect(await screen.findByText(/另存失败/)).toHaveTextContent("存储空间不足");
+    expect(title).toHaveValue("本地未保存");
+    fireEvent.click(screen.getByText("放弃并返回"));
+    expect(screen.queryByText("版本库首页")).toBeNull();
+    fireEvent.click(screen.getByText("放弃修改并返回"));
+    await screen.findByText("版本库首页");
+    expect(apiMock.save).toHaveBeenCalledOnce();
   });
 
   it("restores only the deleted item and keeps later field edits", async () => {

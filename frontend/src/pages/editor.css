@@ -26,6 +26,25 @@
 .save-status { white-space: nowrap; color: var(--muted); margin-right: auto; font-size: 12px; border-left: 1px solid var(--line); padding-left: 18px; margin-left: 8px; }
 .save-status svg { color: var(--primary); }
 .save-status.error { color: var(--danger); }
+.save-problem, .save-problem-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+.save-problem {
+  background: #fff7eb;
+  color: #764313;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 8px 20px;
+  border-bottom: 1px solid #eadbc4;
+  overflow-wrap: anywhere;
+}
+.save-problem-actions { margin-left: auto; }
+.save-problem-actions button { font-size: 13px; min-height: 34px; font-weight: 550; }
+.save-problem-actions button:not(.primary-button):hover { text-decoration: underline; }
+.save-problem-actions[inert] { opacity: .55; }
 .editor-workspace {
   display: grid;
   flex: 1;
@@ -266,6 +285,7 @@
 .preview-panel .pagedjs_page { box-shadow: 0 3px 10px #233f6810, 0 12px 28px #233f680c; }
 .floating-error, .undo-toast { z-index: 80; position: fixed; box-shadow: 0 10px 32px #0f275622; }
 .floating-error { top: 76px; left: 50%; transform: translateX(-50%); }
+.floating-error .text-button { margin-left: 10px; }
 .undo-toast { bottom: 22px; left: 22px; padding: 13px 18px; background: #1d2e44; border-radius: 12px; color: white; }
 .undo-toast button { display: flex; align-items: center; gap: 6px; color: #cee0f6; margin-left: 12px; }
 @media (max-width: 1250px) {

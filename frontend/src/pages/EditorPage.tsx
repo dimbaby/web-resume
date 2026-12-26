@@ -11,7 +11,7 @@ import {
   RotateCcw,
   Trash2,
 } from "lucide-react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useBlocker, useNavigate, useParams } from "react-router-dom";
 import { ApiError, api, type RevisionedResumeDocument } from "../api";
 import { appendLibraryBullet, appendLibraryBullets, appendLibraryItem, cloneLibraryItem } from "../contentLibrary";
 import { ExportDialog, MaterialDialog } from "../components/WorkspaceDialogs";
@@ -21,6 +21,8 @@ import {
   type ContentLibraryTarget,
 } from "../components/ContentLibraryDialog";
 import { NameDialog } from "../components/NameDialog";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { downloadDraft } from "../draft";
 import { PagedPreview } from "../components/PagedPreview";
 import { clearFoldSpace, toggleInPlace } from "../components/toggleInPlace";
 import { SectionEditor } from "../components/SectionEditor";
@@ -51,6 +53,7 @@ import type {
 import { plain, uid } from "../utils";
 
 type SaveState = "saved" | "saving" | "error";
+type SaveProblem = { kind: "changed" | "missing" | "retry"; message: string };
 
 const PREVIEW_ZOOM_STEP = 0.1;
 
@@ -179,8 +182,10 @@ function restoreUndoAction(document: RevisionedResumeDocument, undo: UndoAction)
 
 function operationMessage(reason: unknown, fallback: string) {
   if (reason instanceof ApiError && reason.status === 409) {
-    return `保存冲突：这份简历已在其他页面更新。当前修改仍保留在本页，请先备份本页修改，再刷新后重试。${reason.message ? `（${reason.message}）` : ""}`;
+    return "保存冲突：另一窗口或 CLI 已更新这份简历。本页内容仍保留，未覆盖新版。";
   }
+  if (reason instanceof ApiError && reason.status === 404) return "原版本已移除。本页内容仍保留，可以另存。";
+  if (reason instanceof TypeError) return "无法连接本地服务。请检查服务是否正在运行。";
   return reason instanceof Error ? reason.message : fallback;
 }
 
@@ -201,6 +206,9 @@ export function EditorPage() {
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [loadError, setLoadError] = useState("");
   const [operationError, setOperationError] = useState("");
+  const [problem, setProblem] = useState<SaveProblem | null>(null);
+  const [recovery, setRecovery] = useState<"copy" | "reload" | "leave" | "download" | null>(null);
+  const [recovering, setRecovering] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [copyDialogOpen, setCopyDialogOpen] = useState(false);
   const [material, setMaterial] = useState<Material | null>(null);
@@ -226,8 +234,52 @@ export function EditorPage() {
   const saveTimerRef = useRef<number | null>(null);
   const savePromiseRef = useRef<Promise<RevisionedResumeDocument | null> | null>(null);
   const blockingOperationRef = useRef<Promise<void> | null>(null);
+  const recoveringRef = useRef(false);
+  const problemRef = useRef<SaveProblem | null>(null);
+  const newCopyRef = useRef<RevisionedResumeDocument | null>(null);
   const libraryRequestRef = useRef(0);
   const photoRef = useRef<HTMLInputElement>(null);
+
+  function reportProblem(issue: SaveProblem | null) {
+    problemRef.current = issue;
+    setProblem(issue);
+  }
+
+  function handleError(reason: unknown, fallback: string, saving = false) {
+    const message = operationMessage(reason, fallback);
+    const status = reason instanceof ApiError ? reason.status : 0;
+    if (saving || status === 409 || status === 404) {
+      reportProblem({ kind: status === 409 ? "changed" : status === 404 ? "missing" : "retry", message });
+      setSaveState("error");
+      setOperationError("");
+    } else if (!problemRef.current) {
+      setOperationError(message);
+    }
+  }
+
+  function hasPendingChanges() {
+    return !!(dirtyRef.current || savePromiseRef.current || blockingOperationRef.current || recoveringRef.current);
+  }
+
+  // 同时保护工具栏返回、浏览器后退手势以及切换简历的站内跳转。
+  const blocker = useBlocker(useCallback(() => hasPendingChanges(), []));
+  useEffect(() => {
+    if (blocker.state !== "blocked") return;
+    if (recoveringRef.current || problemRef.current) {
+      blocker.reset();
+      return;
+    }
+    let active = true;
+    flushSave().then(() => {
+      if (!active) return;
+      if (hasPendingChanges() || problemRef.current) blocker.reset();
+      else blocker.proceed();
+    }, () => {
+      if (active) blocker.reset();
+    });
+    return () => { active = false; };
+  }, [blocker]);
+
   useEffect(() => {
     let cancelled = false;
     loadedRef.current = false;
@@ -236,27 +288,20 @@ export function EditorPage() {
     setCollapsed(false);
     setLoadError("");
     setOperationError("");
+    reportProblem(null);
+    setRecovery(null);
+    setActiveItemId(undefined);
+    setJump(undefined);
     libraryRequestRef.current += 1;
     setLibraryTarget(null);
     const load = async () => {
-      const previous = documentRef.current;
-      if (previous && previous.id !== id) {
-        try {
-          await flushSave(false);
-        } catch (reason) {
-          if (!cancelled) {
-            setLoadError(operationMessage(reason, "切换简历前保存失败"));
-          }
-          return;
-        }
-      }
-      if (cancelled) return;
       dirtyRef.current = false;
       setUndo(null);
       setSaveState("saved");
       try {
-        const value = await api.get(id);
+        const value = newCopyRef.current?.id === id ? newCopyRef.current : await api.get(id);
         if (cancelled) return;
+        newCopyRef.current = null;
         documentRef.current = value;
         setSelectedId(value.warnings.length ? null : value.sections[0]?.id ?? null);
         setDocument(value);
@@ -275,17 +320,35 @@ export function EditorPage() {
 
   useEffect(() => {
     mountedRef.current = true;
+    function saveNow() {
+      if (recoveringRef.current || (problemRef.current && problemRef.current.kind !== "retry")) return;
+      if (dirtyRef.current) void flushSave().catch(() => undefined);
+    }
+    function shortcut(event: KeyboardEvent) {
+      if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.shiftKey ||
+          event.isComposing || event.key.toLowerCase() !== "s") return;
+      event.preventDefault();
+      if (!event.repeat && !window.document.querySelector('[aria-modal="true"]')) saveNow();
+    }
+    const hidden = () => {
+      if (window.document.visibilityState === "hidden") saveNow();
+    };
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (!dirtyRef.current && !savePromiseRef.current && !blockingOperationRef.current) return;
+      if (!hasPendingChanges()) return;
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", beforeUnload);
+    window.addEventListener("keydown", shortcut);
+    window.addEventListener("blur", saveNow);
+    window.document.addEventListener("visibilitychange", hidden);
     return () => {
       mountedRef.current = false;
       window.removeEventListener("beforeunload", beforeUnload);
+      window.removeEventListener("keydown", shortcut);
+      window.removeEventListener("blur", saveNow);
+      window.document.removeEventListener("visibilitychange", hidden);
       if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
-      if (dirtyRef.current) void flushSave(false).catch(() => undefined);
     };
   }, []);
 
@@ -302,6 +365,7 @@ export function EditorPage() {
     if (mountedRef.current) setDocument(next);
     if (!markDirty || !loadedRef.current) return;
     dirtyRef.current = true;
+    if (problemRef.current) return;
     setSaveState("saving");
     setOperationError("");
     if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
@@ -311,7 +375,7 @@ export function EditorPage() {
     }, 750);
   }
 
-  async function flushSave(updateUi = true): Promise<RevisionedResumeDocument | null> {
+  async function flushSave(): Promise<RevisionedResumeDocument | null> {
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
@@ -322,12 +386,12 @@ export function EditorPage() {
       if (blockingOperationRef.current === blockingOperation) {
         blockingOperationRef.current = null;
       }
-      return flushSave(updateUi);
+      return flushSave();
     }
     const activeSave = savePromiseRef.current;
     if (activeSave) {
       await activeSave;
-      return dirtyRef.current ? flushSave(updateUi) : documentRef.current;
+      return dirtyRef.current ? flushSave() : documentRef.current;
     }
     if (!dirtyRef.current) return documentRef.current;
 
@@ -336,7 +400,7 @@ export function EditorPage() {
         const current = documentRef.current;
         if (!current) return null;
         dirtyRef.current = false;
-        if (updateUi && mountedRef.current) setSaveState("saving");
+        if (mountedRef.current) setSaveState("saving");
         try {
           const saved = await api.save(structuredClone(current));
           const latest = documentRef.current;
@@ -351,14 +415,15 @@ export function EditorPage() {
           }
         } catch (reason) {
           dirtyRef.current = true;
-          if (updateUi && mountedRef.current) {
-            setSaveState("error");
-            setOperationError(operationMessage(reason, "保存失败"));
-          }
+          if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+          if (mountedRef.current) handleError(reason, "保存失败", true);
           throw reason;
         }
       }
-      if (updateUi && mountedRef.current) setSaveState("saved");
+      if (mountedRef.current) {
+        setSaveState("saved");
+        reportProblem(null);
+      }
       return documentRef.current;
     })();
     savePromiseRef.current = task;
@@ -366,16 +431,6 @@ export function EditorPage() {
       return await task;
     } finally {
       if (savePromiseRef.current === task) savePromiseRef.current = null;
-    }
-  }
-
-  async function leaveEditor() {
-    setOperationError("");
-    try {
-      await flushSave();
-      navigate("/");
-    } catch (reason) {
-      setOperationError(operationMessage(reason, "保存失败，暂时无法返回版本库"));
     }
   }
 
@@ -628,15 +683,55 @@ export function EditorPage() {
     });
   }
 
+  async function resolveDraft(action: "reload" | "copy", title?: string) {
+    const draft = documentRef.current;
+    if (!draft || recoveringRef.current || savePromiseRef.current || blockingOperationRef.current) return;
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    recoveringRef.current = true;
+    setRecovering(true);
+    setRecovery(null);
+    setOperationError("");
+    try {
+      const result = action === "copy"
+        ? await api.saveAs({ ...draft, title: title || draft.title })
+        : await api.get(draft.id);
+      if (!mountedRef.current || documentRef.current !== draft) return;
+      dirtyRef.current = false;
+      setUndo(null);
+      reportProblem(null);
+      setSaveState("saved");
+      if (action === "copy") {
+        newCopyRef.current = result;
+        recoveringRef.current = false;
+        navigate("/edit/" + result.id, { replace: true });
+      } else {
+        replaceDocument(result, false);
+        selectSection(result.sections.some(s => s.id === activeId) ? activeId : null);
+      }
+    } catch (reason) {
+      if (action === "reload" && reason instanceof ApiError && reason.status === 404) {
+        handleError(reason, "找不到原版本");
+      } else {
+        setOperationError((action === "copy" ? "另存失败" : "载入失败") +
+          "，本页内容未丢失。" + operationMessage(reason, "请稍后再试。"));
+      }
+    } finally {
+      recoveringRef.current = false;
+      setRecovering(false);
+    }
+  }
+
   async function duplicate(title: string) {
     try {
       setOperationError("");
       const saved = await flushSave();
       if (!saved) throw new Error("简历尚未加载完成");
       const copy = await api.duplicate(saved.id, title, saved.revision);
+      if (!mountedRef.current || documentRef.current?.id !== saved.id) return;
+      newCopyRef.current = copy;
       navigate(`/edit/${copy.id}`);
     } catch (reason) {
-      setOperationError(operationMessage(reason, "复制失败"));
+      handleError(reason, "复制失败");
     }
   }
 
@@ -666,11 +761,11 @@ export function EditorPage() {
       setSaveState(dirtyRef.current ? "saving" : "saved");
     } catch (reason) {
       if (uploadStarted) setSaveState(dirtyRef.current ? "saving" : "saved");
-      setOperationError(operationMessage(reason, "照片上传失败"));
+      handleError(reason, "照片上传失败");
     } finally {
       if (blocker) await blocker;
       if (blockingOperationRef.current === blocker) blockingOperationRef.current = null;
-      if (dirtyRef.current) void flushSave().catch(() => undefined);
+      if (dirtyRef.current && !problemRef.current) void flushSave().catch(() => undefined);
       if (photoRef.current) photoRef.current.value = "";
     }
   }
@@ -691,7 +786,7 @@ export function EditorPage() {
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (reason) {
-      setOperationError(operationMessage(reason, "PDF 导出失败"));
+      if (mountedRef.current && documentRef.current?.id === id) handleError(reason, "PDF 导出失败");
     } finally {
       setExporting(false);
     }
@@ -699,13 +794,13 @@ export function EditorPage() {
 
   return (
     <main className="editor-page">
-      <header className="editor-toolbar">
+      <header className="editor-toolbar" inert={recovering}>
         <Brand />
         <button
           type="button"
           className="icon-button"
           aria-label="返回版本库"
-          onClick={() => void leaveEditor()}
+          onClick={() => navigate("/")}
         >
           <ArrowLeft size={18} />
         </button>
@@ -722,33 +817,77 @@ export function EditorPage() {
         </label>
         <div
           className={`save-status ${saveState}`}
+          title="自动保存 · ⌘S / Ctrl+S 立即保存"
           role="status"
           aria-live="polite"
         >
           {saveState === "saved" && <CheckCheck size={16} />}
-          {saveState === "saving" ? "正在保存" : saveState === "error" ? "保存失败" : "已保存"}
+          {saveState === "saving" ? "正在保存" : saveState === "error"
+            ? dirtyRef.current ? "未保存" : "版本已变更" : "已保存"}
         </div>
         <button
           type="button"
           className="secondary-button"
-          onClick={() => setCopyDialogOpen(true)}
+          onClick={() => problem ? setRecovery("copy") : setCopyDialogOpen(true)}
         >
           <Copy size={16} /> 复制岗位版
         </button>
         <button type="button" className="icon-button" aria-label="导出简历源文件"
-          title="导出 Markdown / JSON" onClick={() => setExchange(true)}>
+          title={problem ? "下载当前草稿" : "导出 Markdown / JSON"}
+          onClick={() => problem ? setRecovery("download") : setExchange(true)}>
           <FileDown size={17} />
         </button>
         <button
           type="button"
           className="primary-button"
-          disabled={exporting || pageCount === 0}
+          disabled={exporting || pageCount === 0 || !!problem}
           onClick={downloadPdf}
         >
           <Download size={16} />
           {exporting ? "正在导出…" : pageCount === 0 ? "正在排版…" : "导出 PDF"}
         </button>
       </header>
+
+      {problem && <div className="save-problem" role="alert">
+        <span>{recovering ? "正在处理，请稍候…" : problem.message}</span>
+        <div className="save-problem-actions" inert={recovering || saveState === "saving"}>
+          {problem.kind === "retry" && (
+            <button type="button" onClick={() => void flushSave().catch(() => undefined)}>重试保存</button>
+          )}
+          <button type="button" className="primary-button" onClick={() => setRecovery("copy")}>另存为新版本</button>
+          {problem.kind === "changed" && (
+            <button type="button" onClick={() => dirtyRef.current ? setRecovery("reload") : void resolveDraft("reload")}>
+              载入最新版
+            </button>
+          )}
+          <button type="button" onClick={() => setRecovery("download")}>下载草稿</button>
+          {dirtyRef.current && <button type="button" onClick={() => setRecovery("leave")}>放弃并返回</button>}
+        </div>
+      </div>}
+      {recovery === "copy" && <NameDialog title="保留本页修改"
+        message="将当前内容、照片和排版存入独立版本，不修改原版本或素材库。"
+        initialValue={document.title + " - 本地修改"} confirmLabel="确认另存"
+        onCancel={() => setRecovery(null)} onConfirm={title => void resolveDraft("copy", title)} />}
+      {recovery === "download" && <ConfirmDialog title="下载本页草稿？"
+        message="JSON 文件包含简历正文、排版、姓名和联系方式，不含照片。请妥善保管，之后可从首页重新导入。"
+        confirmLabel="下载 JSON 草稿" destructive={false} onCancel={() => setRecovery(null)}
+        onConfirm={() => {
+          setRecovery(null);
+          downloadDraft(document);
+        }} />}
+      {(recovery === "reload" || recovery === "leave") && <ConfirmDialog
+        title="放弃本页未保存的修改？"
+        message="本页修改尚未写入资料库，放弃后无法撤销。建议先另存为新版本或下载草稿。"
+        confirmLabel={recovery === "reload" ? "放弃修改并载入" : "放弃修改并返回"}
+        onCancel={() => setRecovery(null)}
+        onConfirm={() => {
+          if (recovery === "reload") void resolveDraft("reload");
+          else {
+            dirtyRef.current = false;
+            if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+            navigate("/");
+          }
+        }} />}
 
       {material && <MaterialDialog draft={material} fromEditor onClose={() => setMaterial(null)}
         onSaved={() => { setMaterial(null); setAdded(true); }} />}
@@ -757,14 +896,24 @@ export function EditorPage() {
         onExport={async (format, include) => {
           const saved = await flushSave();
           if (!saved) throw new Error("请先保存简历。");
-          await api.exportDocument(saved, format, include);
+          try {
+            await api.exportDocument(saved, format, include);
+          } catch (reason) {
+            if (reason instanceof ApiError && [404, 409].includes(reason.status)) {
+              setExchange(false);
+              handleError(reason, "导出失败");
+              return;
+            }
+            throw reason;
+          }
         }} />}
       {operationError && (
         <div className="floating-error" role="alert">
           {operationError}
+          <button type="button" className="text-button" onClick={() => setOperationError("")}>关闭</button>
         </div>
       )}
-      {undo && (
+      {undo && !recovering && (
         <div className="undo-toast" role="status" aria-live="polite">
           内容已删除
           <button
@@ -812,7 +961,7 @@ export function EditorPage() {
         />
       )}
 
-      <div className="editor-workspace">
+      <div className="editor-workspace" inert={recovering}>
         <ResumeOutline
           sections={document.sections}
           activeId={activeId}
@@ -862,6 +1011,7 @@ export function EditorPage() {
                   <button
                     type="button"
                     className="text-button compact"
+                    disabled={!!problem}
                     onClick={() => photoRef.current?.click()}
                   >
                     <ImagePlus size={15} />
