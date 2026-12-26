@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -113,15 +114,20 @@ def check_preview(page: Page):
         expect(page.locator(".paged-target .resume-name").first).to_have_text(name)
         expect(styles).to_have_count(initial)
     expect(page.locator(".save-status")).to_have_text("已保存")
+    pdf = download_pdf(page)
+    assert len(pdf.pages[0].images) > 0
+    text = "".join(p.extract_text() for p in pdf.pages)
+    assert "Example-3" in text and "model_v2_test" in text
+
+
+def download_pdf(page: Page) -> PdfReader:
     pages = page.locator(".paged-target .pagedjs_page").count()
     with page.expect_download(timeout=45000) as event:
         button(page, "导出 PDF").click()
     pdf = PdfReader(BytesIO(event.value.path().read_bytes()))
     assert len(pdf.pages) == pages > 0
-    assert len(pdf.pages[0].images) > 0
     assert all(abs(p.mediabox.width - 595) < 2 and abs(p.mediabox.height - 842) < 2 for p in pdf.pages)
-    text = "".join(p.extract_text() for p in pdf.pages)
-    assert "Example-3" in text and "model_v2_test" in text
+    return pdf
 
 
 def check_conflict(page: Page, client: httpx.Client, path: str):
@@ -172,7 +178,10 @@ def check_separate_import(page: Page, client: httpx.Client, path: str):
     page.get_by_label("仅导入为简历，不加入素材库").check()
     page.locator('input[accept*=".md"]').set_input_files({
         "name": "guest.md", "mimeType": "text/markdown",
-        "buffer": b"# Guest B\nTel: +44 20 7946 0018\n## Projects\n- Analysis",
+        "buffer": ("# Guest B\n[Phone](tel:+44-20-7946-0018)\n## Projects\n" + "\n".join(
+            f"**Project {i}** 2024-2025\n- QA{i:03}A Research and design\n- QA{i:03}B Review and iteration"
+            for i in range(24)
+        )).encode(),
     })
     page.get_by_text("核对导入结果").wait_for()
     button(page, "确认并进入编辑").click()
@@ -181,6 +190,27 @@ def check_separate_import(page: Page, client: httpx.Client, path: str):
     assert guest["profile"] == {"name": "Guest B", "email": "", "phone": "+442079460018", "photo_url": ""}
     assert client.get("/api/library").raise_for_status().json() == materials
     assert client.get(path).raise_for_status().json() == original
+
+
+def check_templates(page: Page):
+    """用每条要点的唯一标记核对跨页位置，不依赖平台字体或固定分页数。"""
+    button(page, "模板排版").click()
+    marker = re.compile(r"QA\d{3}[AB]")
+    expected = [f"QA{i:03}{letter}" for i in range(24) for letter in "AB"]
+    for template, preset, label in (
+        ("reference", "standard", "标准"), ("compact", "dense", "单页密集"),
+        ("modern", "compact", "紧凑"), ("ats", "dense", "单页密集"), ("elegant", "standard", "标准"),
+    ):
+        page.get_by_label("模板样式").select_option(template)
+        button(page, label).click()
+        page.locator(f".paged-target .resume-template-{template}.resume-density-{preset}").first.wait_for()
+        expect(button(page, "导出 PDF")).to_be_enabled()
+        expect(page.locator(".save-status")).to_have_text("已保存")
+        preview = [marker.findall(text) for text in page.locator(".paged-target .pagedjs_page").all_text_contents()]
+        assert len(preview) > 1 and [word for words in preview for word in words] == expected, (template, preview)
+        pdf = download_pdf(page)
+        printed = [marker.findall(sheet.extract_text()) for sheet in pdf.pages]
+        assert printed == preview, (template, printed, preview)
 
 
 def main():
@@ -204,6 +234,8 @@ def main():
                 print("完整备份、恢复与过期写入保护：通过")
                 check_separate_import(page, client, path)
                 print("独立导入、个人信息与素材隔离：通过")
+                check_templates(page)
+                print("5 套模板、3 档密度、英文长简历逐页核对要点与 PDF：通过")
                 assert not errors, errors
             finally:
                 browser.close()

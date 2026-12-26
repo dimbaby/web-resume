@@ -148,7 +148,7 @@ macOS 从 v1.1 起，App、内置 CLI 和新版源码 CLI 共用选定的资料�
 | `npm run build` | 仅构建前端 |
 | `npm start` | 运行已有生产构建，不自动打开浏览器 |
 | `npm test` | 运行前后端测试 |
-| `npm run test:browser` | 重新构建前端，在隔离资料库中实测导入、跨版本选择、CLI 冲突、PDF 下载和 ZIP 恢复。需本机 Chrome 或设置 `CHROME_PATH` |
+| `npm run test:browser` | 重新构建前端，在隔离资料库中实测导入、跨版本选择、CLI 冲突、5 套模板的 PDF 分页和 ZIP 恢复。需本机 Chrome 或设置 `CHROME_PATH` |
 
 [GitHub Actions](https://github.com/dimbaby/web-resume/actions/workflows/ci.yml) 在 Ubuntu、macOS 和 Windows 上运行测试、前端构建和命令行入口检查。测试使用虚构数据。
 
