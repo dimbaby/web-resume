@@ -1,6 +1,8 @@
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
 
+import pytest
+
 from backend.app.parsers import (
     parse_docx,
     parse_inline_markdown,
@@ -9,6 +11,7 @@ from backend.app.parsers import (
     split_title_date,
 )
 from backend.app.schemas import RichTextSpan
+from backend.tests.fixtures import build_sample_docx
 
 
 def _docx_with_tables_and_wrapped_text() -> bytes:
@@ -281,6 +284,44 @@ def test_docx_preserves_year_ending_italic_subtitle_and_undated_bold_title() -> 
     assert plain(first.subtitle) == "研究团队 · Submitted to Example 2027"
     assert plain(first.bullets[0].content) == "实现数据校验"
     assert plain(second.title) == "预测工具"
+
+
+def _document_with_photo(relationships: bytes) -> bytes:
+    with ZipFile(BytesIO(build_sample_docx())) as source:
+        document = source.read("word/document.xml")
+    output = BytesIO()
+    with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", document)
+        archive.writestr("word/_rels/document.xml.rels", relationships)
+        archive.writestr("word/media/photo.png", b"photo")
+    return output.getvalue()
+
+
+def test_embedded_photo_can_use_a_package_absolute_media_path():
+    parsed = parse_docx(_document_with_photo(
+        b'<Relationships><Relationship Id="rIdPhoto" Target="/word/media/photo.png"/></Relationships>'
+    ))
+    assert parsed.photo_bytes == b"photo"
+    assert parsed.photo_extension == "png"
+
+
+def test_docx_read_limit_applies_before_decompressing_xml(monkeypatch):
+    monkeypatch.setattr("backend.app.parsers.MAX_DOCX_TEXT_BYTES", 256)
+    with pytest.raises(ValueError, match="解压后过大"):
+        parse_docx(build_sample_docx())
+
+
+@pytest.mark.parametrize("relationships", [
+    b"<Relationships><Relationship",
+    b'<Relationships><Relationship Id="rIdPhoto" TargetMode="External" Target="media/photo.png"/></Relationships>',
+])
+def test_bad_photo_relationship_does_not_hide_the_resume(relationships):
+    parsed = parse_docx(_document_with_photo(relationships))
+    assert parsed.photo_bytes is None
+    assert parsed.profile.name == "林安"
+    assert len(parsed.sections) == 5
+    assert any("照片" in w for w in parsed.warnings)
+
 
 def test_docx_reads_tables_wrappers_and_preserves_textbox_content() -> None:
     parsed = parse_docx(_docx_with_tables_and_wrapped_text())

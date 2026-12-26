@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
 from typing import Iterable
+from urllib.parse import unquote
 from uuid import uuid4
 
 from lxml import etree
@@ -697,6 +698,8 @@ def _iter_docx_body_paragraphs(container: etree._Element) -> Iterable[etree._Ele
         "moveTo",
     }
     for child in container:
+        if not isinstance(child.tag, str):
+            continue
         local_name = etree.QName(child).localname
         if local_name == "p":
             yield child
@@ -705,9 +708,8 @@ def _iter_docx_body_paragraphs(container: etree._Element) -> Iterable[etree._Ele
 
 
 def _docx_paragraphs(
-    document_xml: bytes,
+    root: etree._Element,
 ) -> tuple[list[ParsedParagraph], list[list[RichTextSpan]], bool]:
-    root = etree.fromstring(document_xml)
     body = root.find(f"{{{W_NS}}}body")
     content_root = body if body is not None else root
     paragraphs: list[ParsedParagraph] = []
@@ -738,10 +740,10 @@ def _docx_paragraphs(
 DOCX_HEADER_FOOTER_PATTERN = re.compile(
     r"^word/(?P<kind>header|footer)\d*\.xml$", re.IGNORECASE
 )
+MAX_DOCX_TEXT_BYTES = 32 * 1024 * 1024
 
 
-def _docx_has_image_reference(part_xml: bytes) -> bool:
-    root = etree.fromstring(part_xml)
+def _docx_has_image_reference(root: etree._Element) -> bool:
     drawing_images = root.xpath(
         ".//a:blip[@r:embed or @r:link]",
         namespaces={
@@ -753,30 +755,45 @@ def _docx_has_image_reference(part_xml: bytes) -> bool:
     return bool(drawing_images or legacy_images)
 
 
+def _docx_xml(archive: zipfile.ZipFile, part: str) -> etree._Element:
+    if archive.getinfo(part).file_size > MAX_DOCX_TEXT_BYTES:
+        raise ValueError("DOCX 内容解压后过大，请精简文档。")
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, remove_comments=True)
+    return etree.fromstring(archive.read(part), parser)
+
+
 def _extract_docx_photo(
-    archive: zipfile.ZipFile, document_xml: bytes
+    archive: zipfile.ZipFile, root: etree._Element
 ) -> tuple[bytes | None, str, str | None]:
-    root = etree.fromstring(document_xml)
-    embeds = root.xpath(".//a:blip/@r:embed", namespaces={
+    embeds = root.xpath(".//a:blip/@r:embed | .//*[local-name()='imagedata']/@r:id", namespaces={
         "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
         "r": R_NS,
     })
     if not embeds:
+        if _docx_has_image_reference(root):
+            return None, "jpg", "DOCX 中的照片未嵌入或无法读取，请在编辑页重新上传。"
         return None, "jpg", None
     try:
-        rels_xml = archive.read("word/_rels/document.xml.rels")
-        rels_root = etree.fromstring(rels_xml)
+        rels_root = _docx_xml(archive, "word/_rels/document.xml.rels")
         relation = rels_root.xpath(
-            f".//*[local-name()='Relationship' and @Id='{embeds[0]}']"
+            ".//*[local-name()='Relationship' and @Id=$id]", id=embeds[0]
         )
         if not relation:
-            return None, "jpg", "DOCX 中检测到图片，但无法找到对应关系。"
-        target = relation[0].get("Target", "")
-        media_path = "word/" + target.lstrip("/")
+            raise ValueError("缺少照片对应关系")
+        target = unquote(relation[0].get("Target", ""))
+        if relation[0].get("TargetMode", "").lower() == "external" or ":" in target:
+            raise ValueError("不读取外部照片")
+        media_path = target[1:] if target.startswith("/") else "word/" + target.removeprefix("./")
+        if ".." in media_path.split("/") or "\\" in media_path:
+            raise ValueError("照片路径无效")
+        if archive.getinfo(media_path).file_size > 10 * 1024 * 1024:
+            raise ValueError("照片过大")
         photo = archive.read(media_path)
+        if not photo:
+            raise ValueError("照片为空")
         extension = Path(media_path).suffix.lstrip(".").lower() or "jpg"
         return photo, extension, None
-    except (KeyError, zipfile.BadZipFile, OSError) as exc:
+    except (KeyError, zipfile.BadZipFile, OSError, ValueError, RuntimeError, etree.XMLSyntaxError) as exc:
         return None, "jpg", f"DOCX 中的照片无法读取（{exc}），请在编辑页重新上传。"
 
 
@@ -791,9 +808,9 @@ def parse_docx(data: bytes) -> ParsedResume:
     peripheral_image_parts: list[str] = []
     try:
         with zipfile.ZipFile(BytesIO(data)) as archive:
-            document_xml = archive.read("word/document.xml")
-            paragraphs, textbox_values, has_textbox = _docx_paragraphs(document_xml)
-            photo, extension, warning = _extract_docx_photo(archive, document_xml)
+            document = _docx_xml(archive, "word/document.xml")
+            paragraphs, textbox_values, has_textbox = _docx_paragraphs(document)
+            photo, extension, warning = _extract_docx_photo(archive, document)
             result.photo_bytes = photo
             result.photo_extension = extension
             if warning:
@@ -804,6 +821,8 @@ def parse_docx(data: bytes) -> ParsedResume:
                 for name in archive.namelist()
                 if DOCX_HEADER_FOOTER_PATTERN.fullmatch(name)
             ]
+            if sum(archive.getinfo(name).file_size for name in supplemental_parts) > MAX_DOCX_TEXT_BYTES:
+                raise ValueError("DOCX 页眉页脚解压后过大，请精简文档。")
             supplemental_parts.sort(
                 key=lambda name: (
                     0 if Path(name).name.lower().startswith("header") else 1,
@@ -816,13 +835,13 @@ def parse_docx(data: bytes) -> ParsedResume:
                     continue
                 kind_label = "页眉" if match.group("kind").lower() == "header" else "页脚"
                 part_label = f"{kind_label} {Path(part_name).name}"
-                part_xml = archive.read(part_name)
                 try:
+                    part = _docx_xml(archive, part_name)
                     part_paragraphs, part_textboxes, part_has_textbox = (
-                        _docx_paragraphs(part_xml)
+                        _docx_paragraphs(part)
                     )
-                    part_has_image = _docx_has_image_reference(part_xml)
-                except etree.XMLSyntaxError:
+                    part_has_image = _docx_has_image_reference(part)
+                except (etree.XMLSyntaxError, RuntimeError, zipfile.BadZipFile, OSError):
                     result.warnings.append(
                         f"DOCX 的{part_label}无法解析，请在导入后核对原文。"
                     )
@@ -835,7 +854,7 @@ def parse_docx(data: bytes) -> ParsedResume:
                     unreadable_textbox_parts.append(part_label)
                 if part_has_image:
                     peripheral_image_parts.append(part_label)
-    except (zipfile.BadZipFile, KeyError, etree.XMLSyntaxError) as exc:
+    except (zipfile.BadZipFile, KeyError, etree.XMLSyntaxError, RuntimeError, OSError) as exc:
         raise ValueError(f"无法解析 DOCX：{exc}") from exc
 
     result.language = detect_resume_language(
