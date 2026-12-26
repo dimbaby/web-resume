@@ -140,6 +140,18 @@ def test_markdown_import_reuses_profile_from_latest_docx(tmp_path, monkeypatch) 
     assert any("沿用最近版本的邮箱、电话" in text for text in second.json()["warnings"])
 
 
+def test_markdown_linked_contacts_take_priority_over_previous_profile(tmp_path, monkeypatch):
+    configure_test_storage(tmp_path, monkeypatch)
+    with TestClient(main.app) as client:
+        client.post("/api/import", files={"file": ("a.md", SAMPLE_MARKDOWN)}).raise_for_status()
+        doc = client.post("/api/import", files={"file": (
+            "b.md", b"# Alex Lin\n[Email](mailto:alex@example.org) | [Phone](tel:+14155550100)\n## Projects"
+        )}).raise_for_status().json()
+        assert doc["profile"]["email"] == "alex@example.org"
+        assert doc["profile"]["phone"] == "+14155550100"
+        assert not any("沿用" in warning for warning in doc["warnings"])
+
+
 def test_markdown_can_keep_missing_profile_fields_blank_without_changing_the_source(tmp_path, monkeypatch):
     configure_test_storage(tmp_path, monkeypatch)
     with TestClient(main.app) as client:

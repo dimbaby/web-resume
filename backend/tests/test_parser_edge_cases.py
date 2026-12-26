@@ -202,6 +202,42 @@ def test_contact_detection_leaves_dates_and_technical_identifiers_alone():
     assert "123-456-7890" in plain(parsed.sections[-1].items[0].bullets[0].content)
 
 
+def test_markdown_profile_links_fill_missing_contacts_but_not_mail_parameters():
+    parsed = parse_markdown(
+        ("# Alex Lin\n[**邮箱**](mailto:alex_lin%40example.org?subject=secret&cc=hidden@example.net)"
+         " | [Phone](tel:%2B44-20-7946-0018) | London\n"
+         "## Projects\n- [Email](mailto:team@example.org)").encode()
+    )
+    assert parsed.profile.email == "alex_lin@example.org"
+    assert parsed.profile.phone == "+442079460018"
+    assert plain(parsed.sections[-1].items[0].bullets[0].content) == "London"
+    assert plain(parsed.sections[0].items[0].bullets[0].content) == "Email"
+    assert "secret" not in str(parsed) and "hidden@" not in str(parsed)
+
+
+def test_markdown_visible_contact_wins_and_non_contact_links_are_untouched():
+    parsed = parse_markdown(
+        b"# Alex Lin | [alex@example.org](mailto:old@example.net) | [Tel](tel:020-5555-0100)\n"
+        b"[Portfolio](https://example.org/?to=other@example.org)\n## Projects"
+    )
+    assert parsed.profile.email == "alex@example.org"
+    assert parsed.profile.phone == "02055550100"
+    assert plain(parsed.sections[-1].items[0].bullets[0].content) == "Portfolio"
+
+
+def test_mail_link_with_literal_underscores_does_not_expose_raw_markdown():
+    parsed = parse_markdown(
+        b"# Alex Lin\nEmail: [Mail](mailto:a__b@example.org?subject=private)\n## Projects\n"
+        b"- [__init__](https://example.org/path?token=private)"
+    )
+    assert parsed.profile.email == "a__b@example.org"
+    assert len(parsed.sections) == 1
+    assert plain(parsed.sections[0].items[0].bullets[0].content) == "__init__"
+    assert "private" not in str(parsed)
+    spans = parse_inline_markdown("**专业：**统计学与 [analysis](https://example.org) 模块")
+    assert plain(spans) == "专业：统计学与 analysis 模块" and spans[0].bold
+
+
 def test_markdown_keeps_year_ending_italic_line_as_item_subtitle() -> None:
     parsed = parse_markdown(
         """# 林然

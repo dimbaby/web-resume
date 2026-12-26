@@ -195,15 +195,45 @@ def _restore_technical_markers(value: str) -> str:
     )
 
 
-def parse_inline_markdown(value: str) -> list[RichTextSpan]:
+def _linked_contact(label: str, href: str) -> str:
+    """仅补全明确的联系方式标签，不用链接目标替换用户可见的地址。"""
+    scheme, _, target = href.partition(":")
+    contact = unquote(re.split(r"[?#]", target, maxsplit=1)[0])
+    if scheme.lower() == "mailto" and re.fullmatch(r"电子邮箱|邮箱|(?:e-?)?mail", label, re.I):
+        return contact if EMAIL_PATTERN.fullmatch(contact) else ""
+    if scheme.lower() == "tel" and PHONE_LABEL.fullmatch(label):
+        return contact if PHONE_PATTERN.fullmatch(contact) else ""
+    return ""
+
+
+def parse_inline_markdown(value: str, *, profile_links: bool = False) -> list[RichTextSpan]:
     protected_value = _protect_technical_markers(value)
+    if profile_links and "](" in value:
+        # 链接地址内的下划线不参与强调语法，保留原值，避免 URL 编码改变邮箱。
+        protected_value = re.sub(
+            r"\]\(\s*(?:mailto|tel):[^)\s]+", lambda m: _restore_technical_markers(m.group()),
+            protected_value, flags=re.I,
+        )
     parsed = MD.parseInline(protected_value)
     children = parsed[0].children if parsed and parsed[0].children else []
     spans: list[RichTextSpan] = []
     bold = False
     italic = False
+    has_links = any(token.type == "link_open" for token in children)
+    link_start = 0
+    href = ""
     for token in children:
-        if token.type == "strong_open":
+        if token.type == "link_open":
+            link_start = len(spans)
+            href = str(token.attrGet("href") or "")
+        elif profile_links and token.type == "link_close":
+            contact = _linked_contact(plain(spans[link_start:]).strip().rstrip(":："), href)
+            if contact:
+                if link_start and CONTACT_LABEL_PATTERN.search(spans[link_start - 1].text):
+                    spans[link_start:] = rich(" " + contact)
+                else:
+                    spans.append(RichTextSpan(text=" " + contact))
+        elif token.type == "strong_open":
             bold = True
         elif token.type == "strong_close":
             bold = False
@@ -211,6 +241,12 @@ def parse_inline_markdown(value: str) -> list[RichTextSpan]:
             italic = True
         elif token.type == "em_close":
             italic = False
+        elif has_links and token.type == "text" and token.content.count("**") >= 2:
+            # 中文紧贴加粗标记时，只重新解析可见的文字，不回读链接地址。
+            for part in _parse_resume_emphasis(token.content):
+                part.bold |= bold
+                part.italic |= italic
+                spans.append(part)
         elif token.type in {"text", "code_inline", "html_inline"} and token.content:
             spans.append(
                 RichTextSpan(
@@ -222,14 +258,17 @@ def parse_inline_markdown(value: str) -> list[RichTextSpan]:
         elif token.type == "softbreak":
             spans.append(RichTextSpan(text=" ", bold=bold, italic=italic))
     merged = _merge_spans(spans)
-    if any(marker in plain(merged) for marker in ("**", "__", "*", "_")):
+    # 有链接时不能将原始行交给强调回退解析，否则隐藏地址、邮件参数会进入正文。
+    if not has_links and any(marker in plain(merged) for marker in ("*", "_")):
         parsed_fallback = _parse_resume_emphasis(protected_value)
         for span in parsed_fallback:
             span.text = _restore_technical_markers(span.text)
         return parsed_fallback
     for span in merged:
         span.text = _restore_technical_markers(span.text)
-    return merged or rich(_restore_technical_markers(protected_value))
+    if merged or has_links:
+        return merged
+    return rich(_restore_technical_markers(protected_value))
 
 
 def _parse_resume_emphasis(value: str) -> list[RichTextSpan]:
@@ -391,7 +430,7 @@ class ParsedParagraph:
 
 
 CONTACT_LABEL_PATTERN = re.compile(
-    r"(?:电子邮箱|邮箱|e-?mail|电话|手机|phone|mobile|tel)\s*[:：]?\s*$",
+    r"(?:电子邮箱|邮箱|(?:e-?)?mail|电话|手机|phone|mobile|tel)\s*[:：]?\s*$",
     re.IGNORECASE,
 )
 CONTACT_SEPARATOR_CHARACTERS = "|｜·•,，;；/、-—–:："
@@ -534,7 +573,9 @@ def parse_markdown(data: bytes) -> ParsedResume:
         if heading:
             level = len(heading.group(1))
             heading_text = re.sub(r"\s+#+\s*$", "", heading.group(2))
-            heading_spans = parse_inline_markdown(heading_text)
+            heading_spans = parse_inline_markdown(
+                heading_text, profile_links=current_section is None and level == 1 and not result.profile.name
+            )
             title = plain(heading_spans).strip()
             is_known_section = CANONICAL_SECTION_PATTERN.fullmatch(
                 re.sub(r"[\s&/]+", "", title).rstrip("：:")
@@ -570,7 +611,7 @@ def parse_markdown(data: bytes) -> ParsedResume:
         list_prefix = re.match(r"^(?:[-+*]|\d+[.)])\s+", line)
         is_bullet = bool(list_prefix)
         value = line[list_prefix.end() :] if list_prefix else line
-        spans = parse_inline_markdown(value)
+        spans = parse_inline_markdown(value, profile_links=current_section is None)
         text_value = plain(spans).strip()
 
         if current_section is None:
