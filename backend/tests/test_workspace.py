@@ -273,7 +273,10 @@ def test_cli_no_browser_agent_workflow(tmp_path):
     assert run("resume", "edit", copy["id"], "--file", "-", data=patch)["revision"] == 1
     assert "409" in run("resume", "edit", copy["id"], "--file", "-", data=patch, failed=True)["error"]
     assert run("resume", "get", doc["id"]) == doc
-    run("resume", "save-item", copy["id"], "--item", copy["sections"][0]["items"][0]["id"])
+    save = ["resume", "save-item", copy["id"], "--item", copy["sections"][0]["items"][0]["id"]]
+    assert "409" in run(*save, "--revision", "0", failed=True)["error"]
+    assert len(run("library", "list")) == 1
+    run(*save, "--revision", "1")
     assert len(run("library", "list")) == 2
     for action in ["duplicate", "export"]:
         assert "409" in run("resume", action, copy["id"], "--revision", "0", failed=True)["error"]

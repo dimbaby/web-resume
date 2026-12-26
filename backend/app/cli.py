@@ -65,6 +65,7 @@ def arguments(argv: list[str]):
             rename.add_argument("--name", required=True)
             save = command("save-item", "把指定经历另存到素材库", identity=True)
             save.add_argument("--item", required=True)
+            save.add_argument("--revision", type=int, help="仅从指定的当前修订保存经历，版本变化时停止")
             add = command("add", "向简历中追加独立素材，可按要点 ID 选取部分内容", identity=True, revision=True)
             add.add_argument("--entry", required=True)
             add.add_argument("--bullet", action="append", default=[], help="来源要点 ID，可重复指定")
@@ -234,13 +235,11 @@ async def execute(args, client: httpx.AsyncClient):
         return await request("POST", path + "/duplicate", json={"title": args.name, "revision": args.revision})
     if action == "rename":
         return await request("PATCH", path, json={"title": args.name, "revision": args.revision})
-    if action == "add":
-        doc = await request("GET", path)
-        if doc["revision"] != args.revision:
-            raise ValueError("409: 简历已变更，重新 get 后再试。")
-        return await request("PUT", path, json=append_material(doc, args))
-    if action == "save-item":
-        doc = await request("GET", path)
+    if action in ("add", "save-item"):
+        params = {} if args.revision is None else {"revision": args.revision}
+        doc = await request("GET", path, params=params)
+        if action == "add":
+            return await request("PUT", path, json=append_material(doc, args))
         for section in doc["sections"]:
             for item in section["items"]:
                 if item["id"] == args.item:

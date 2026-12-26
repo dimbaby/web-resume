@@ -32,13 +32,13 @@ webresume resume add RESUME_ID --entry ENTRY_ID --bullet BULLET_ID --item TARGET
 webresume resume edit RESUME_ID --file patch.json --revision 2 --json
 webresume resume rename RESUME_ID --name "岗位 A" --revision 3 --json
 webresume resume photo RESUME_ID --file portrait.jpg --revision 4 --json
-webresume resume save-item RESUME_ID --item ITEM_ID --json
+webresume resume save-item RESUME_ID --item ITEM_ID --revision 5 --json
 ```
 
 - `add` 默认放入匹配模块，不存在就新建。用 `--section` 指定目标模块，或用 `--item` 向已有经历补要点。可重复使用 `--bullet` 选取素材里的要点 ID。目标 ID 来自 `resume get`，来源 ID 来自 `library get`。
 - `edit` 接受完整的 `get` 结果，或部分字段，例如 `{"profile":{"name":"林安"}}`。对象按字段合并，**数组整体替换**，编辑正文请先读取并保留未改动的模块、条目及要点。可用 `--file -` 从标准输入读取。首次创建的模块、经历、要点可省略 ID。
 - 更新、移入回收站和恢复前先读最新 `revision`。修改时可把修订号写在 JSON 中。遇到 409 请重新读取并核对差异，不要强行重试覆盖。关闭网页编辑器或等待「已保存」后再交给 Agent 操作同一版本。
-- 复制和导出也支持可选的 `--revision`。例如，审阅的是第 3 次修订，就执行 `webresume resume export RESUME_ID --revision 3 --format pdf -o final.pdf --json`。若当前修订已改变，会返回 409，不生成文件。这个参数用于核对当前内容，不是读取历史版本；省略时仍使用操作开始时的最新内容。
+- 复制、另存经历和导出也支持可选的 `--revision`。例如，审阅的是第 3 次修订，就执行 `webresume resume export RESUME_ID --revision 3 --format pdf -o final.pdf --json`。若当前修订已改变，会返回 409，不生成文件。这个参数用于核对当前内容，不是读取历史版本；省略时仍使用操作开始时的最新内容。
 - `save-item` 将一段经历作为独立素材存入库，不会反向覆盖已有素材。相同内容会提示重复。
 
 ```bash
