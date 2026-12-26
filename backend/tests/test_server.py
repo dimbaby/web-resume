@@ -16,6 +16,28 @@ NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(not NODE, reason="需要 Node 运行源码版命令行")
 
 
+def test_serve_needs_a_build_before_creating_any_workspace(tmp_path):
+    project = tmp_path / "独立 测试目录"
+    (project / "bin").mkdir(parents=True)
+    cli = project / "bin/webresume.mjs"
+    shutil.copyfile(ROOT / "bin/webresume.mjs", cli)
+    (project / "node_modules").mkdir()
+    (project / "frontend/node_modules").mkdir(parents=True)
+    executable = project / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    executable.parent.mkdir(parents=True)
+    executable.touch()
+    root = tmp_path / "不应创建的空库"
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    env = {**os.environ, "RESUME_DATA_DIR": str(root), "WEBRESUME_PORT": str(port)}
+    result = subprocess.run([NODE, cli, "--serve"], cwd=tmp_path, env=env,
+                            capture_output=True, encoding="utf-8", timeout=10)
+    assert result.returncode != 0
+    assert "webresume --start" in result.stderr
+    assert not root.exists()
+
+
 def test_only_owning_library_can_stop_the_server(tmp_path):
     root = tmp_path / "测试 资料库"
     other = tmp_path / "另一资料库"

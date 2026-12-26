@@ -196,6 +196,7 @@ ZIP 包含数据库、照片和上传原件，不包含导出的 PDF。请单独
 | --- | --- | --- |
 | `npm run prod:open` | `webresume --start` | 构建、启动并打开网页 |
 | `npm run start:open` | `webresume --serve --open` | 直接使用已有构建 |
+| `npm run prod:open -- --no-open` | `webresume --start --no-open` | 构建并启动服务，不自动打开网页 |
 | `npm run dev:open` | `webresume --dev` | 前后端热更新 |
 | `npm run update` | `webresume --update` | 备份并更新，完成后需重新启动 |
 | `npm run backup` | `webresume --backup` | 创建 ZIP 备份 |

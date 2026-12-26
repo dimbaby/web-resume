@@ -37,6 +37,7 @@ function usage() {
 
 用法：
   webresume --start      生产模式：构建、启动服务，并自动打开网页
+  webresume --start --no-open  构建并启动服务，不打开浏览器
   webresume --dev        开发模式：启动前后端热更新服务，并自动打开网页
   webresume --serve      仅启动生产服务，不重新构建
   webresume --update     更新代码和依赖，不覆盖本地修改
@@ -74,7 +75,7 @@ function ensureProject() {
         isWindows
           ? "Windows: py -3 -m venv .venv && .\\.venv\\Scripts\\python -m pip install -r backend\\requirements.txt"
           : "macOS/Linux: python3 -m venv .venv && ./.venv/bin/pip install -r backend/requirements.txt",
-      ].join("\\n"),
+      ].join("\n"),
     );
   }
   if (
@@ -124,12 +125,12 @@ function run(command, args, options = {}) {
   });
 }
 
-async function probe(url) {
+async function devReady() {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 900);
   try {
-    const response = await fetch(url, { signal: controller.signal, redirect: "error" });
-    return response.ok;
+    const response = await fetch(devUrl + "/api/health", { signal: controller.signal, redirect: "error" });
+    return response.ok && (await response.json()).app === "web-resume";
   } catch {
     return false;
   } finally {
@@ -197,11 +198,10 @@ function openUrl(url) {
   child.unref();
 }
 
-async function openWhenReady(url, children) {
+async function openWhenReady(url, children, development = false) {
   for (let index = 0; index < 80; index += 1) {
     if (children.some(child => child.exitCode !== null || child.signalCode !== null || !child.pid)) return;
-    if (url === devUrl ? (await probe(devUrl)) && (await probe(devUrl + "/api/health"))
-      : (await runningState())?.folder) {
+    if (development ? await devReady() : (await runningState())?.folder) {
       openUrl(url);
       return;
     }
@@ -233,6 +233,11 @@ async function startProduction({ build = true, open = true } = {}) {
   if (build) {
     console.log("正在构建生产版本...");
     await run(npmCommand, ["run", "build"]);
+  }
+  const dist = join(projectDir, "frontend", "dist");
+  if (!existsSync(join(dist, "index.html")) || !existsSync(join(dist, "print.css")) ||
+      !existsSync(join(dist, "assets"))) {
+    throw new Error("未找到完整的前端构建。请先运行 webresume --start 或 npm run build。");
   }
   console.log(`正在启动 Web Resume：${prodUrl}`);
   const child = spawnInherit(venvPythonPath(), ["-m", "backend.app.server"], {
@@ -268,7 +273,7 @@ async function startDev({ open = true } = {}) {
   const frontend = spawnInherit(npmCommand, ["--prefix", "frontend", "run", "dev", "--", "--strictPort"]);
   children.push(backend, frontend);
 
-  if (open) void openWhenReady(devUrl, children);
+  if (open) void openWhenReady(devUrl, children, true);
 
   try {
     await Promise.race(children.map(waitForExit));
@@ -398,11 +403,11 @@ async function main() {
     }
     case "--start":
     case "start":
-      await startProduction({ build: true, open: true });
+      await startProduction({ build: true, open: !noOpen });
       break;
     case "--serve":
     case "serve":
-      await startProduction({ build: false, open: shouldOpen });
+      await startProduction({ build: false, open: shouldOpen && !noOpen });
       break;
     case "--dev":
     case "dev":
