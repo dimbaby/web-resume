@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import {
   existsSync,
   lstatSync,
@@ -315,19 +316,74 @@ async function runTests() {
   await run(npmCommand, ["--prefix", "frontend", "run", "test"]);
 }
 
+const execute = promisify(execFile);
+
+async function gitRead(...args) {
+  const { stdout } = await execute("git", args, { cwd: projectDir, encoding: "utf8", windowsHide: true });
+  return stdout.trim();
+}
+
+async function inspectCheckout() {
+  // ZIP 解压目录有可能位于另一个 Git 仓库中，不可误更新外层项目。
+  if (!existsSync(join(projectDir, ".git")) || await gitRead("rev-parse", "--show-prefix")) {
+    throw new Error("当前目录不是独立的 Git 仓库。下载源码 ZIP 的用户请另行克隆仓库。");
+  }
+  if (await gitRead("status", "--porcelain", "--untracked-files=no")) {
+    throw new Error("存在未提交的代码改动。请先保留修改，再运行更新。");
+  }
+  const branch = await gitRead("branch", "--show-current");
+  if (!branch) throw new Error("当前未检出分支，请先检查 git status。");
+  const [remote, ref, upstream] = (await gitRead("for-each-ref",
+    "--format=%(upstream:remotename)%09%(upstream:remoteref)%09%(upstream)", "refs/heads/" + branch)).split("\t");
+  if (!remote || remote === "." || !ref?.startsWith("refs/heads/") || !upstream?.startsWith("refs/remotes/")) {
+    throw new Error("当前分支未跟踪远端分支。请先用 git branch -vv 核对更新来源。");
+  }
+  return { branch, remote, ref, upstream, head: await gitRead("rev-parse", "HEAD") };
+}
+
+async function prepareUpdate() {
+  const current = await inspectCheckout();
+  console.log("正在检查远端版本和本地改动...");
+  await run("git", ["fetch", "--no-tags", "--", current.remote, current.ref]);
+  const target = await gitRead("rev-parse", "--verify", current.upstream + "^{commit}");
+  if (target !== await gitRead("rev-parse", "--verify", "FETCH_HEAD^{commit}")) {
+    throw new Error("远端分支在检查期间发生变化，请重新运行更新。");
+  }
+  if (current.head !== target) {
+    try {
+      await gitRead("merge-base", "--is-ancestor", current.head, target);
+      await gitRead("read-tree", "--dry-run", "-m", "-u", current.head, target);
+    } catch {
+      throw new Error("无法安全快进，可能有本地提交或文件冲突。请先核对 git status 和上游差异。");
+    }
+  }
+  return { current, target };
+}
+
 async function updateApp() {
   if (!existsSync(projectDir)) throw new Error(`项目目录不存在：${projectDir}`);
+  const { current, target } = await prepareUpdate();
   const wasRunning = await runningState();
   if (wasRunning && !wasRunning.folder) throw new Error(describePort(wasRunning));
+  if (wasRunning && target === current.head) {
+    console.log("当前代码已是最新版本，运行中的服务保持不变。");
+    return;
+  }
+  await ensureVenv();
   if (wasRunning) {
     console.log("检测到 Web Resume 正在运行，正在安全停止旧服务...");
     await stopServer(wasRunning);
   }
-  await ensureVenv();
   console.log("正在备份本地简历数据...");
   await run(venvPythonPath(), ["-m", "backend.app.maintenance", "backup"]);
-  console.log("正在拉取最新代码...");
-  await run("git", ["pull", "--ff-only"]);
+  const checked = await inspectCheckout();
+  if (Object.keys(current).some(key => checked[key] !== current[key])) {
+    throw new Error("更新期间分支或提交发生变化，请核对后重试。");
+  }
+  if (current.head !== target) {
+    console.log("正在应用已检查的版本...");
+    await run("git", ["merge", "--ff-only", "--no-overwrite-ignore", target]);
+  }
   console.log("正在加载新版更新程序...");
   await run(process.execPath, [scriptPath, "--finish-update"]);
   if (wasRunning) {

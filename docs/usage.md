@@ -228,6 +228,8 @@ npm run start:open
 
 通常只需按[更新说明](../README.md#更新)操作。以下情况再手动处理：
 
+- **提示「已是最新版本」**：服务还在运行时不会中断，也不重复备份或构建。要重新安装依赖并构建，先保存编辑、停止服务，再运行 `webresume --update`。
+- **获取远端失败**：此次更新尚未停止服务或修改工作文件。请检查网络连接，并在项目目录用 `git branch -vv` 核对当前分支及其跟踪的上游，确认无误后重试。
 - **提示「未知参数：--update」**：可能调用了旧脚本。macOS / Linux 用 `command -v webresume`，PowerShell 用 `Get-Command webresume` 确认路径。进入原项目目录，若已有 `npm run update`，直接运行即可。
 - **旧版本连更新脚本也没有**：先停止服务，把整个 `data/` 目录另存到项目外。执行 `git status --short --branch`，确认在跟踪 `origin/main` 的 `main` 分支且没有本地改动，再依次运行下面的命令。任一步报错就先停下核对原因。
 
