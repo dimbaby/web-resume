@@ -5,21 +5,22 @@ import json
 import sqlite3
 import time
 import unicodedata
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 from uuid import uuid4
 
 from pydantic import ValidationError
 
 from .content_repair import repair_legacy_split_document
-from .language import ResumeLanguage, detect_resume_language
+from .language import ResumeLanguage, detect_resume_language, resume_payload_text
 from .schemas import (
     LibraryEntry,
     Material,
     ResumeDocument,
     ResumeItem,
+    ResumeProfile,
     ResumeSummary,
     SectionKind,
 )
@@ -48,12 +49,14 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def connect() -> sqlite3.Connection:
+@contextmanager
+def connect() -> Iterator[sqlite3.Connection]:
     ensure_directories()
-    connection = sqlite3.connect(DB_PATH, timeout=30)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA busy_timeout = 30000")
-    return connection
+    # sqlite3 的上下文只提交或回滚，不会关闭连接。所有路径均先结束事务，
+    # 再关闭句柄，避免 Windows 等待 GC 后才能访问已恢复的文件。
+    with closing(sqlite3.connect(DB_PATH, timeout=30)) as connection, connection:
+        connection.row_factory = sqlite3.Row
+        yield connection
 
 
 def init_db() -> None:
@@ -167,17 +170,20 @@ def _document_from_row(row: sqlite3.Row) -> ResumeDocument:
     return repaired
 
 
-def _summary(document: ResumeDocument) -> ResumeSummary:
+def _summary(row: sqlite3.Row) -> ResumeSummary:
+    # 列表只取摘要，无需为每份简历构造并校正所有条目和富文本。
+    payload = json.loads(row["payload"])
+    language = payload.get("language") or detect_resume_language(resume_payload_text(payload))
     return ResumeSummary(
-        id=document.id,
-        title=document.title,
-        language=document.language,
-        source_filename=document.source.filename,
-        section_count=len(document.sections),
-        revision=document.revision,
-        deleted_at=document.deleted_at,
-        created_at=document.created_at,
-        updated_at=document.updated_at,
+        id=payload["id"],
+        title=payload["title"],
+        language=language,
+        source_filename=payload.get("source", {}).get("filename", ""),
+        section_count=len(payload.get("sections", [])),
+        revision=row["revision"],
+        deleted_at=row["deleted_at"],
+        created_at=payload["created_at"],
+        updated_at=payload["updated_at"],
     )
 
 
@@ -634,9 +640,17 @@ def list_resumes(*, deleted_only: bool = False) -> list[ResumeSummary]:
     with connect() as connection:
         rows = connection.execute(
             "SELECT payload, revision, deleted_at FROM resumes "
-            f"WHERE {condition} ORDER BY updated_at DESC"
-        ).fetchall()
-    return [_summary(_document_from_row(row)) for row in rows]
+            f"WHERE {condition} ORDER BY updated_at DESC, id DESC"
+        )
+        return [_summary(row) for row in rows]
+
+
+def latest_profile() -> ResumeProfile | None:
+    with connect() as connection:
+        row = connection.execute(
+            "SELECT payload FROM resumes WHERE deleted_at IS NULL ORDER BY updated_at DESC, id DESC LIMIT 1"
+        ).fetchone()
+    return ResumeProfile.model_validate(json.loads(row["payload"]).get("profile", {})) if row else None
 
 
 def delete_resume(
@@ -815,7 +829,7 @@ def snapshot_existing_database(destination: Path | None = None) -> Path:
         raise ValueError("备份目标不能是正在使用的数据库。")
     if target.exists():
         raise FileExistsError(f"备份文件已存在：{target}")
-    with closing(connect()) as source, closing(sqlite3.connect(target)) as destination_connection:
+    with connect() as source, closing(sqlite3.connect(target)) as destination_connection:
         source.backup(destination_connection)
     validate_backup(target)
     return target

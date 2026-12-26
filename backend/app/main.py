@@ -263,19 +263,11 @@ def get_resume(resume_id: str, revision: Revision = None) -> ResumeDocument:
     return document
 
 
-def _latest_profile() -> ResumeProfile | None:
-    summaries = db.list_resumes()
-    if not summaries:
-        return None
-    document = db.get_resume(summaries[0].id)
-    return document.profile if document else None
-
-
 @app.post("/api/resumes", response_model=ResumeDocument)
 def create_resume(data: NewResume):
     if not data.title.strip():
         raise HTTPException(422, "请填写版本名称。")
-    profile = _latest_profile() if data.reuse_profile else None
+    profile = db.latest_profile() if data.reuse_profile else None
     return db.create_resume({
         "id": uuid4().hex, "title": data.title.strip(), "language": data.language,
         "profile": profile or ResumeProfile(), "sections": clone_sections(data.sections),
@@ -353,7 +345,7 @@ async def import_resume(file: UploadFile = File(...),
     (UPLOAD_DIR / stored_name).write_bytes(data)
 
     if suffix in {".md", ".markdown"} and not packet:
-        previous = _latest_profile()
+        previous = db.latest_profile()
         for field in ("name", "email", "phone"):
             if not getattr(parsed.profile, field) and previous:
                 setattr(parsed.profile, field, getattr(previous, field))

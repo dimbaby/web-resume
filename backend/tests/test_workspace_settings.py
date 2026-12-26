@@ -108,10 +108,39 @@ def test_snapshot_releases_handles_before_rename(shared, tmp_path, monkeypatch):
 
     monkeypatch.setattr(sqlite3, "connect", track)
     db.snapshot_existing_database(tmp_path / "snapshot.partial")
+    client, _, doc = shared
+    assert client.get("/api/settings").is_success
+    assert client.get("/api/resumes").is_success
+    assert client.get("/api/library").is_success
+    assert client.patch("/api/resumes/" + doc["id"], json={"title": "保存", "revision": 0}).is_success
+    assert client.put("/api/resumes/" + doc["id"], json=doc).status_code == 409
+    with pytest.raises(ValueError):
+        with db.connect() as connection:
+            connection.execute("UPDATE resumes SET revision=77")
+            raise ValueError("模拟失败")
+    assert db.get_resume(doc["id"]).revision == 1
     assert connections
     for handle in connections:
         with pytest.raises(sqlite3.ProgrammingError, match="closed"):
-            handle.execute("SELECT 1")
+            handle.in_transaction
+
+
+def test_summaries_and_profile_without_full_documents_or_legacy_regressions(shared, monkeypatch):
+    client, _, doc = shared
+    newer = db.create_resume({"id": "second", "title": "移除", "profile": {"name": "禁止复用"}})
+    assert db.delete_resume(newer.id, 0)
+    with db.connect() as connection:
+        legacy = {k: v for k, v in doc.items() if k != "language"}
+        legacy["profile"] = {"name": "Jane"}
+        legacy["sections"] = [{"title": "Experience"}]
+        connection.execute("UPDATE resumes SET payload=?, revision=6 WHERE id=?",
+                           (json.dumps(legacy), doc["id"]))
+    monkeypatch.setattr(db, "_document_from_row", lambda _: pytest.fail("不应读取完整正文"))
+    summary, = client.get("/api/resumes").json()
+    assert summary["language"] == "en" and summary["section_count"] == 1
+    assert summary["revision"] == 6 and summary["source_filename"] == "resume.md"
+    assert client.get("/api/trash").json()[0]["id"] == newer.id
+    assert db.latest_profile().name == "Jane"
 
 
 def test_move_keeps_original_and_blocks_old_server(shared, tmp_path):

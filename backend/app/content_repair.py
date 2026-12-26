@@ -80,9 +80,10 @@ def repair_legacy_split_items(
 def repair_legacy_split_document(
     document: ResumeDocument,
 ) -> tuple[ResumeDocument, int]:
-    repaired_document = document.model_copy(deep=True)
+    sections = []
     total = 0
-    for section in repaired_document.sections:
-        section.items, repairs = repair_legacy_split_items(section.items)
+    for section in document.sections:
+        items, repairs = repair_legacy_split_items(section.items)
+        sections.append(section.model_copy(update={"items": items}) if repairs else section)
         total += repairs
-    return (repaired_document if total else document), total
+    return (document.model_copy(update={"sections": sections}, deep=True) if total else document), total

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -21,7 +22,7 @@ def prepare_data(*, linking=False, require_existing=False):
         if linking or require_existing:
             raise FileNotFoundError("没有找到 resumes.sqlite3，请重新选择原来的 data 文件夹。")
         return
-    with sqlite3.connect(settings.DB_PATH.as_uri() + "?mode=ro", uri=True) as source:
+    with closing(sqlite3.connect(settings.DB_PATH.as_uri() + "?mode=ro", uri=True)) as source:
         columns = {row[1] for row in source.execute("PRAGMA table_info(library_entries)")}
         if not source.execute("PRAGMA table_info(resumes)").fetchone():
             raise ValueError("选择的文件夹不包含有效的简历数据库。")

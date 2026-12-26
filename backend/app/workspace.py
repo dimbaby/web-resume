@@ -7,7 +7,7 @@ import os
 import shutil
 import sqlite3
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -215,7 +215,7 @@ def relocate(target: Path, *, migrate: bool) -> Path:
             snapshot(root)
         # Check write permissions and ensure SQLite can acquire a write lock
         # without changing the destination data.
-        with sqlite3.connect((target / "resumes.sqlite3").as_uri() + "?mode=rw", uri=True) as conn:
+        with closing(sqlite3.connect((target / "resumes.sqlite3").as_uri() + "?mode=rw", uri=True)) as conn:
             conn.execute("BEGIN IMMEDIATE")
             conn.rollback()
         check_current(root)
