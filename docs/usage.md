@@ -196,8 +196,13 @@ ZIP 包含数据库、照片和上传原件，不包含导出的 PDF。请单独
 | `npm run update` | `webresume --update` | 备份并更新，完成后需重新启动 |
 | `npm run backup` | `webresume --backup` | 创建 ZIP 备份 |
 | `npm test` | `webresume --test` | 运行前后端测试 |
+| `npm run test:browser` | `webresume --test-browser` | 构建前端并用临时资料库检查浏览器、CLI、PDF 和备份 |
 | `node bin/webresume.mjs --status` | `webresume --status` | 查看服务状态 |
-| `node bin/webresume.mjs --stop` | `webresume --stop` | 停止服务 |
+| `node bin/webresume.mjs --stop` | `webresume --stop` | 停止当前资料库的源码版生产服务 |
+
+**端口已占用？** 默认生产服务使用 `127.0.0.1:8000`。`--stop` 只请求当前资料库的生产服务结束，不会按端口强制结束进程。开发模式、旧版或手动启动的服务，请在原终端按 `Ctrl+C`。桌面版直接从应用退出。
+
+若默认端口另有用途，可在当前终端设置 `WEBRESUME_PORT`（例如 macOS / Linux 使用 `export WEBRESUME_PORT=8010`，PowerShell 使用 `$env:WEBRESUME_PORT="8010"`），再运行 `webresume --start`。查看状态、停止和更新时使用同一个端口设置。开发模式仍固定使用 8000 / 5173。
 
 命令行指定备份路径时，用实际文件路径替换示例路径，包含空格时保留引号：
 

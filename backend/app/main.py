@@ -181,7 +181,10 @@ async def resume_not_found(_: Request, __: db.ResumeNotFoundError) -> JSONRespon
 
 @app.get("/api/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "app": "web-resume"}
+    status = {"status": "ok", "app": "web-resume"}
+    if instance := getattr(app.state, "instance", None):
+        status["instance"] = instance
+    return status
 
 
 @app.get("/api/resumes", response_model=list[ResumeSummary])

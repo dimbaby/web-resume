@@ -2,9 +2,8 @@
 import { spawn } from "node:child_process";
 import {
   existsSync,
-  mkdirSync,
+  lstatSync,
   readFileSync,
-  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -15,9 +14,10 @@ const scriptDir = dirname(fileURLToPath(import.meta.url));
 const projectDir = dirname(scriptDir);
 const isWindows = process.platform === "win32";
 const npmCommand = isWindows ? "npm.cmd" : "npm";
-const prodUrl = "http://127.0.0.1:8000";
+const port = Number(process.env.WEBRESUME_PORT || 8000);
+const prodUrl = "http://127.0.0.1:" + port;
 const devUrl = "http://127.0.0.1:5173";
-const healthUrl = "http://127.0.0.1:8000/api/health";
+const healthUrl = prodUrl + "/api/health";
 const support = isWindows ? process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local")
   : join(homedir(), "Library", "Application Support");
 const location = join(support, "Web Resume", "location.txt");
@@ -30,7 +30,6 @@ function dataDirectory() {
   }
   return path;
 }
-let pidPath;
 const scriptPath = fileURLToPath(import.meta.url);
 
 function usage() {
@@ -47,7 +46,7 @@ function usage() {
   webresume --test       运行后端和前端测试
   webresume --test-browser  构建前端并在隔离资料库中验证浏览器、CLI 和 PDF
   webresume --status     查看当前服务状态
-  webresume --stop       停止当前本地服务
+  webresume --stop       停止当前资料库的源码版生产服务
   webresume library --help  搜索、维护、导入导出本地素材
   webresume resume --help   创建、编辑、复制、导出简历，支持 --json
   webresume --help       查看帮助
@@ -94,6 +93,16 @@ async function ensureVenv() {
 }
 
 function spawnInherit(command, args, options = {}) {
+  // .cmd 不能直接由新版 Windows Node 启动。仅 npm 子命令使用固定的参数列表。
+  if (isWindows && command === npmCommand) {
+    if (process.env.npm_execpath?.endsWith("npm-cli.js") && existsSync(process.env.npm_execpath)) {
+      command = process.execPath;
+      args = [process.env.npm_execpath, ...args];
+    } else {
+      command = process.env.ComSpec || "cmd.exe";
+      args = ["/d", "/c", "npm.cmd", ...args];
+    }
+  }
   const child = spawn(command, args, {
     cwd: projectDir,
     env: process.env,
@@ -119,7 +128,7 @@ async function probe(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 900);
   try {
-    const response = await fetch(url, { signal: controller.signal });
+    const response = await fetch(url, { signal: controller.signal, redirect: "error" });
     return response.ok;
   } catch {
     return false;
@@ -130,53 +139,42 @@ async function probe(url) {
 
 async function runningState() {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 900);
+  const timer = setTimeout(() => controller.abort(), isWindows ? 3500 : 1200);
   try {
-    const response = await fetch(healthUrl, { signal: controller.signal });
-    if (!response.ok) return null;
+    const response = await fetch(healthUrl, { signal: controller.signal, redirect: "error" });
+    if (!response.ok) return "other";
     const body = await response.json();
-    if (body?.app === "web-resume") return "current";
-    if (body?.status !== "ok") return null;
+    if (body?.app === "web-resume") {
+      const name = body.instance;
+      if (typeof name !== "string" || !new RegExp("^\\.webresume-" + port + "-[a-z0-9_]{8,32}$").test(name)) {
+        return "legacy";
+      }
+      const folder = join(dataDirectory(), name);
+      if (!existsSync(folder) || !lstatSync(folder).isDirectory()) return "foreign";
+      return { folder };
+    }
+    if (body?.status !== "ok") return "other";
     const schemaResponse = await fetch(`${prodUrl}/openapi.json`, {
-      signal: controller.signal,
+      signal: controller.signal, redirect: "error",
     });
-    if (!schemaResponse.ok) return null;
+    if (!schemaResponse.ok) return "other";
     const schema = await schemaResponse.json();
-    return schema?.info?.title === "Web Resume API" ? "legacy" : null;
-  } catch {
-    return null;
+    return schema?.info?.title === "Web Resume API" ? "legacy" : "other";
+  } catch (error) {
+    return error.cause?.code === "ECONNREFUSED" ? null : "unknown";
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function isRunning() {
-  return (await runningState()) !== null;
-}
-
-function writePid(pid) {
-  mkdirSync(dirname(pidPath), { recursive: true });
-  writeFileSync(pidPath, String(pid), "utf8");
-}
-
-function clearPid(pid) {
-  if (!existsSync(pidPath)) return;
-  try {
-    const current = Number.parseInt(readFileSync(pidPath, "utf8").trim(), 10);
-    if (current === pid) unlinkSync(pidPath);
-  } catch {
-    // PID 文件只用于辅助识别；损坏时退回健康接口和端口检查。
-  }
-}
-
-function managedPid() {
-  if (!existsSync(pidPath)) return null;
-  try {
-    const pid = Number.parseInt(readFileSync(pidPath, "utf8").trim(), 10);
-    return Number.isSafeInteger(pid) && pid > 0 ? String(pid) : null;
-  } catch {
-    return null;
-  }
+function describePort(state) {
+  const reason = {
+    legacy: "检测到开发模式、手动或旧版服务",
+    foreign: "检测到其他资料库的 Web Resume 服务",
+    other: "端口由其他服务占用",
+    unknown: "无法确认服务状态",
+  }[state];
+  return `端口 ${port}：${reason}。请在原终端按 Ctrl+C 停止，未结束任何进程。`;
 }
 
 function openUrl(url) {
@@ -199,29 +197,17 @@ function openUrl(url) {
   child.unref();
 }
 
-async function openWhenReady(url, probeUrl = healthUrl) {
+async function openWhenReady(url, children) {
   for (let index = 0; index < 80; index += 1) {
-    if (await probe(probeUrl)) {
+    if (children.some(child => child.exitCode !== null || child.signalCode !== null || !child.pid)) return;
+    if (url === devUrl ? (await probe(devUrl)) && (await probe(devUrl + "/api/health"))
+      : (await runningState())?.folder) {
       openUrl(url);
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   console.error(`服务启动超时，请手动打开：${url}`);
-}
-
-function serverArgs({ reload = false } = {}) {
-  const args = [
-    "-m",
-    "uvicorn",
-    "backend.app.main:app",
-    "--host",
-    "127.0.0.1",
-    "--port",
-    "8000",
-  ];
-  if (reload) args.push("--reload", "--reload-dir", "backend");
-  return args;
 }
 
 function waitForExit(child) {
@@ -237,10 +223,9 @@ function waitForExit(child) {
 async function startProduction({ build = true, open = true } = {}) {
   ensureProject();
   const running = await runningState();
-  if (running === "legacy") {
-    console.log("检测到旧版 Web Resume 服务，正在停止后启动新版...");
-    await stopServer();
-  } else if (running === "current") {
+  if (running && !running.folder) throw new Error(describePort(running));
+  if (running?.folder) {
+    if (existsSync(join(running.folder, "stop"))) throw new Error("服务正在停止，请稍后再启动。");
     console.log(`Web Resume 已在运行：${prodUrl}`);
     if (open) openUrl(prodUrl);
     return;
@@ -250,20 +235,19 @@ async function startProduction({ build = true, open = true } = {}) {
     await run(npmCommand, ["run", "build"]);
   }
   console.log(`正在启动 Web Resume：${prodUrl}`);
-  if (open) void openWhenReady(prodUrl, healthUrl);
-  const child = spawnInherit(venvPythonPath(), serverArgs(), {
-    env: { ...process.env, APP_ORIGIN: prodUrl },
+  const child = spawnInherit(venvPythonPath(), ["-m", "backend.app.server"], {
+    env: { ...process.env, APP_ORIGIN: prodUrl, WEBRESUME_PORT: String(port) },
   });
-  if (child.pid) writePid(child.pid);
-  try {
-    await waitForExit(child);
-  } finally {
-    if (child.pid) clearPid(child.pid);
-  }
+  if (open) void openWhenReady(prodUrl, [child]);
+  await waitForExit(child);
 }
 
 async function startDev({ open = true } = {}) {
   ensureProject();
+  if (port !== 8000) throw new Error("开发模式固定使用 8000 端口，请取消设置 WEBRESUME_PORT。");
+  const running = await runningState();
+  if (running?.folder) throw new Error("请先通过 webresume --stop 停止生产服务。");
+  if (running) throw new Error(describePort(running));
   const children = [];
   const stopChildren = () => {
     for (const child of children) {
@@ -277,82 +261,46 @@ async function startDev({ open = true } = {}) {
     stopChildren();
   });
 
-  const backend = spawnInherit(venvPythonPath(), serverArgs({ reload: true }), {
+  const backend = spawnInherit(venvPythonPath(), ["-m", "uvicorn", "backend.app.main:app",
+    "--host", "127.0.0.1", "--port", "8000", "--reload", "--reload-dir", "backend"], {
     env: { ...process.env, APP_ORIGIN: devUrl },
   });
-  const frontend = spawnInherit(npmCommand, ["--prefix", "frontend", "run", "dev"]);
+  const frontend = spawnInherit(npmCommand, ["--prefix", "frontend", "run", "dev", "--", "--strictPort"]);
   children.push(backend, frontend);
 
-  if (open) void openWhenReady(devUrl, devUrl);
+  if (open) void openWhenReady(devUrl, children);
 
-  await Promise.race(children.map(waitForExit));
-  stopChildren();
-}
-
-function commandOutput(command, args) {
-  return new Promise((resolve) => {
-    const child = spawn(command, args, {
-      encoding: "utf8",
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let output = "";
-    child.stdout?.on("data", (chunk) => {
-      output += chunk.toString();
-    });
-    child.stderr?.on("data", (chunk) => {
-      output += chunk.toString();
-    });
-    child.on("error", () => resolve(""));
-    child.on("exit", () => resolve(output));
-  });
-}
-
-async function listenerPids() {
-  if (isWindows) {
-    const output = await commandOutput("netstat", ["-ano", "-p", "tcp"]);
-    return [
-      ...new Set(
-        output
-          .split(/\r?\n/)
-          .filter((line) => line.includes(":8000") && /LISTENING/i.test(line))
-          .map((line) => line.trim().split(/\s+/).at(-1))
-          .filter(Boolean),
-      ),
-    ];
+  try {
+    await Promise.race(children.map(waitForExit));
+  } finally {
+    stopChildren();
   }
-  const output = await commandOutput("lsof", ["-tiTCP:8000", "-sTCP:LISTEN"]);
-  return output
-    .split(/\s+/)
-    .map((pid) => pid.trim())
-    .filter(Boolean);
 }
 
-async function stopServer() {
-  if (!(await isRunning())) {
+async function stopServer(state) {
+  const running = state ?? await runningState();
+  if (!running) {
     console.log("当前没有检测到 Web Resume 服务。");
     return;
   }
-  const listenerIds = await listenerPids();
-  const recordedPid = managedPid();
-  const pids = recordedPid && listenerIds.includes(recordedPid) ? [recordedPid] : listenerIds;
-  if (pids.length === 0) {
-    console.log("检测到健康接口，但没有找到 8000 端口监听进程。");
-    return;
-  }
-  if (isWindows) {
-    for (const pid of pids) await run("taskkill", ["/PID", pid, "/F"]);
-  } else {
-    for (const pid of pids) process.kill(Number(pid));
-  }
-  for (let index = 0; index < 30 && (await isRunning()); index += 1) {
+  if (!running.folder) throw new Error(describePort(running));
+  const signal = join(running.folder, "stop");
+  if (!existsSync(signal)) writeFileSync(signal, "", { flag: "wx", mode: 0o600 });
+  // 端口可能在请求收尾时已经关闭，等该实例完成写入、释放标记后再更新。
+  for (let index = 0; index < 300; index += 1) {
+    if (!existsSync(running.folder)) {
+      console.log("已停止 Web Resume 服务。");
+      return;
+    }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  console.log("已停止 Web Resume 服务。");
+  throw new Error("已请求停止，服务尚未退出。请确认保存或导出已完成后重试。");
 }
 
 async function status() {
-  if (await isRunning()) console.log(`运行中：${prodUrl}`);
+  const state = await runningState();
+  if (state?.folder) console.log(`运行中：${prodUrl}`);
+  else if (state) console.log(describePort(state));
   else console.log("未运行。");
 }
 
@@ -364,10 +312,11 @@ async function runTests() {
 
 async function updateApp() {
   if (!existsSync(projectDir)) throw new Error(`项目目录不存在：${projectDir}`);
-  const wasRunning = await isRunning();
+  const wasRunning = await runningState();
+  if (wasRunning && !wasRunning.folder) throw new Error(describePort(wasRunning));
   if (wasRunning) {
     console.log("检测到 Web Resume 正在运行，正在安全停止旧服务...");
-    await stopServer();
+    await stopServer(wasRunning);
   }
   await ensureVenv();
   console.log("正在备份本地简历数据...");
@@ -401,10 +350,10 @@ async function backupData(destination) {
 }
 
 async function restoreData(source) {
-  if (!source) throw new Error("请提供备份文件路径：webresume --restore /path/to/backup.sqlite3");
-  if (await isRunning()) {
-    throw new Error("恢复数据前请先运行 webresume --stop。");
-  }
+  if (!source) throw new Error("请提供备份文件路径：webresume --restore /path/to/backup.zip");
+  const running = await runningState();
+  if (running?.folder) throw new Error("恢复数据前请先运行 webresume --stop。");
+  if (running && running !== "other" && running !== "foreign") throw new Error(describePort(running));
   await ensureVenv();
   await run(venvPythonPath(), [
     "-m",
@@ -421,7 +370,12 @@ async function main() {
   const shouldOpen = args.includes("--open");
   if (process.env.RESUME_DATA_DIR) process.env.RESUME_DATA_DIR = resolve(process.env.RESUME_DATA_DIR);
   if (!["--help", "-h", "help", "--test", "test", "--test-browser", "--version"].includes(command)) {
-    pidPath = join(dataDirectory(), "webresume.pid");
+    dataDirectory();
+  }
+  if (["--start", "start", "--serve", "serve", "--dev", "dev", "--stop", "stop",
+       "--status", "status", "--update", "update", "--restore", "restore"].includes(command)
+      && (!Number.isInteger(port) || port < 1024 || port > 65535)) {
+    throw new Error("WEBRESUME_PORT 必须是 1024 到 65535 之间的整数。");
   }
 
   switch (command) {
