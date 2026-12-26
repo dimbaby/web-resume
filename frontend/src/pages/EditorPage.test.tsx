@@ -697,6 +697,7 @@ describe("EditorPage reliability", () => {
         id: "resume-2",
         revision: 1,
         title: "算法岗位版",
+        language: "zh",
         source_filename: "algorithm.md",
         section_count: 1,
         created_at: otherVersion.created_at,
@@ -718,7 +719,7 @@ describe("EditorPage reliability", () => {
 
     expect(apiMock.list).toHaveBeenCalledOnce();
     expect(apiMock.library).not.toHaveBeenCalled();
-    expect(apiMock.get).toHaveBeenCalledWith("resume-2");
+    expect(apiMock.get).toHaveBeenCalledWith("resume-2", { revision: 1, signal: expect.any(AbortSignal) });
     expect(screen.getByRole("heading", { name: "其他简历版本" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "添加条目：跨版本项目" }));
     await act(() => vi.advanceTimersByTimeAsync(750));

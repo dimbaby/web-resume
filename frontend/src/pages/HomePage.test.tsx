@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { api } from "../api";
@@ -44,11 +44,26 @@ describe("版本库", () => {
     expect(api.get).not.toHaveBeenCalled();
   });
 
+  const doc = {
+    id: "1", title: "岗位版", language: "zh" as const, updated_at: "2026-06-01T00:00:00Z",
+    created_at: "2026-05-01T00:00:00Z", source_filename: "个人简历.md", revision: 1, section_count: 2,
+  };
+
+  it("shares the recent thumbnail and reloads only a changed revision on focus", async () => {
+    vi.mocked(api.list).mockResolvedValueOnce([doc]).mockResolvedValueOnce([{ ...doc }])
+      .mockResolvedValue([{ ...doc, revision: 2 }]);
+    vi.mocked(api.trash).mockResolvedValue([]);
+    vi.mocked(api.get).mockRejectedValue(new Error("缩略图暂不可用"));
+    openLibrary();
+    await screen.findByRole("button", { name: "编辑 岗位版" });
+    expect(api.get).toHaveBeenCalledOnce();
+    await act(async () => { fireEvent.focus(window); });
+    expect(api.get).toHaveBeenCalledOnce();
+    await act(async () => { fireEvent.focus(window); });
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
+
   it("combines language and file filters and keeps recycle actions separate", async () => {
-    const doc = {
-      id: "1", title: "岗位版", language: "zh" as const, updated_at: "2026-06-01T00:00:00Z",
-      created_at: "2026-05-01T00:00:00Z", source_filename: "个人简历.md", revision: 1, section_count: 2,
-    };
     vi.mocked(api.list).mockResolvedValue([doc, { ...doc, id: "2", title: "Designer", language: "en", source_filename: "CV.docx" }]);
     vi.mocked(api.trash).mockResolvedValue([{ ...doc, id: "3", title: "旧版" }]);
     vi.mocked(api.get).mockRejectedValue(new Error("预览暂不可用"));

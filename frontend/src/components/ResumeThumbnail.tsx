@@ -7,11 +7,11 @@ import { ResumePreview } from "./ResumePreview";
 // 仅缓存正在请求的内容，避免最近编辑区、卡片和 StrictMode 重复读取同一个版本。
 const pending = new Map<string, Promise<ResumeDocument>>();
 
-function getThumbnail(resume: ResumeSummary) {
-  const key = resume.id + ":" + resume.revision;
+function getThumbnail(id: string, revision: number) {
+  const key = id + ":" + revision;
   let request = pending.get(key);
   if (!request) {
-    request = api.get(resume.id).then((doc) => ({
+    request = api.get(id).then((doc) => ({
       ...doc,
       sections: doc.sections.slice(0, 3).map((section) => ({
         ...section,
@@ -26,12 +26,13 @@ function getThumbnail(resume: ResumeSummary) {
 }
 
 export function ResumeThumbnail({ resume }: { resume: ResumeSummary }) {
+  const { id, revision } = resume;
   const ref = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<ResumeDocument>();
   useEffect(() => {
     let active = true;
     const load = () => {
-      getThumbnail(resume).then((doc) => {
+      getThumbnail(id, revision).then((doc) => {
         if (active) setPreview(doc);
       }).catch(() => { /* 单张缩略图失败时保留文档图标，仍可打开编辑页。 */ });
     };
@@ -47,11 +48,12 @@ export function ResumeThumbnail({ resume }: { resume: ResumeSummary }) {
       active = false;
       observer?.disconnect();
     };
-  }, [resume]);
+  }, [id, revision]);
 
   return (
     <div ref={ref} className="thumbnail-paper" aria-hidden="true">
-      {preview?.id === resume.id ? <ResumePreview document={preview} /> : <FileText size={86} />}
+      {preview?.id === id && preview.revision === revision
+        ? <ResumePreview document={preview} /> : <FileText size={86} />}
     </div>
   );
 }

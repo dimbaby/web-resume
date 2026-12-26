@@ -96,7 +96,9 @@ export const api = {
       "&revision=" + doc.revision,
       doc.title + "." + format),
   list: () => request<ResumeSummary[]>("/api/resumes"),
-  get: (id: string) => request<RevisionedResumeDocument>(`/api/resumes/${id}`),
+  get: (id: string, options?: { revision: number; signal: AbortSignal }) =>
+    request<RevisionedResumeDocument>(`/api/resumes/${id}` + (options ? "?revision=" + options.revision : ""),
+      options && { signal: options.signal }),
   import: (file: File, versionOnly = false) => {
     const form = new FormData();
     form.append("file", file);

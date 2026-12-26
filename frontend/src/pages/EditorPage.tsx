@@ -48,6 +48,7 @@ import type {
   ResumeItem,
   ResumeLanguage,
   ResumeSection,
+  ResumeSummary,
   TemplateStyle,
 } from "../types";
 import { plain, uid } from "../utils";
@@ -221,7 +222,7 @@ export function EditorPage() {
   }, [added]);
   const [libraryTarget, setLibraryTarget] = useState<ContentLibraryTarget | null>(null);
   const [libraryEntries, setLibraryEntries] = useState<LibraryEntry[]>([]);
-  const [resumeVersions, setResumeVersions] = useState<RevisionedResumeDocument[]>([]);
+  const [resumeVersions, setResumeVersions] = useState<ResumeSummary[]>([]);
   const [contentSourceMode, setContentSourceMode] =
     useState<ContentSourceMode>("library");
   const [libraryLoading, setLibraryLoading] = useState(false);
@@ -455,11 +456,7 @@ export function EditorPage() {
       } else {
         const summaries = await api.list();
         if (request !== libraryRequestRef.current) return;
-        const otherSummaries = summaries.filter((summary) => summary.id !== id);
-        const versions = await Promise.all(
-          otherSummaries.map((summary) => api.get(summary.id)),
-        );
-        if (request === libraryRequestRef.current) setResumeVersions(versions);
+        setResumeVersions(summaries.filter(summary => summary.id !== id));
       }
     } catch (reason) {
       if (request === libraryRequestRef.current) {
@@ -474,6 +471,8 @@ export function EditorPage() {
     libraryRequestRef.current += 1;
     setLibraryTarget(null);
     setLibraryNotice("");
+    setLibraryEntries([]);
+    setResumeVersions([]);
   }, []);
 
   if (loadError) {

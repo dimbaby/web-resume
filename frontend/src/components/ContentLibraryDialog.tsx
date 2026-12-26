@@ -1,11 +1,13 @@
 import { BookOpen, ChevronDown, ChevronUp, Files, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { api, ApiError } from "../api";
 import { bulletFingerprint } from "../contentLibrary";
 import { resumeLanguageLabel } from "../resumeLanguage";
 import type {
   LibraryEntry,
   ResumeBullet,
   ResumeDocument,
+  ResumeSummary,
   SectionKind,
 } from "../types";
 import { plain } from "../utils";
@@ -22,7 +24,7 @@ export type ContentSourceMode = "library" | "versions";
 type Props = {
   document: ResumeDocument;
   entries: LibraryEntry[];
-  versions?: ResumeDocument[];
+  versions?: Pick<ResumeSummary, "id" | "revision" | "title" | "language">[];
   sourceMode?: ContentSourceMode;
   target: ContentLibraryTarget;
   loading: boolean;
@@ -47,6 +49,29 @@ const KIND_OPTIONS: Array<{ value: SectionKind | "all"; label: string }> = [
   { value: "custom", label: "自定义模块" },
   { value: "unresolved", label: "待确认内容" },
 ];
+
+function useSelectedVersion(summary?: Pick<ResumeSummary, "id" | "revision">) {
+  const [result, setResult] = useState<{ key: string; doc?: ResumeDocument; error?: string }>();
+  const id = summary?.id;
+  const revision = summary?.revision;
+  const key = id + ":" + revision;
+  useEffect(() => {
+    setResult(undefined);
+    if (!id || revision === undefined) return;
+    const request = new AbortController();
+    api.get(id, { revision, signal: request.signal }).then(doc => {
+      if (!request.signal.aborted) setResult({ key, doc });
+    }).catch(reason => {
+      if (request.signal.aborted) return;
+      const error = reason instanceof ApiError && [404, 409].includes(reason.status)
+        ? "所选版本已被修改或移除，请重试以更新列表。"
+        : "无法读取所选版本，请重试或选择其他版本。";
+      setResult({ key, error });
+    });
+    return () => request.abort();
+  }, [id, revision, key]);
+  return result?.key === key ? result : undefined;
+}
 
 export function ContentLibraryDialog({
   document,
@@ -87,58 +112,35 @@ export function ContentLibraryDialog({
       ),
     [document.language, otherVersions, showOtherLanguages],
   );
-  const versionEntries = useMemo(
-    () =>
-      availableVersions.flatMap((version) =>
-        version.sections.flatMap((section) =>
-          section.items.map((item) => ({
-            id: `version-${version.id}-${section.id}-${item.id}`,
-            section_kind: section.kind,
-            section_title: section.title,
-            item,
-            source_resume_id: version.id,
-            source_resume_title: version.title,
-            source_filename: version.source.filename,
-            language: version.language,
-            created_at: version.created_at,
-            updated_at: version.updated_at,
-          })),
-        ),
-      ),
-    [availableVersions],
-  );
-  const [selectedVersionId, setSelectedVersionId] = useState(
-    availableVersions[0]?.id ?? "",
-  );
+  const [selectedVersionId, setSelectedVersionId] = useState("");
+  const selectedVersion = sourceMode === "versions" && !loading && !error
+    ? availableVersions.find(version => version.id === selectedVersionId) ?? availableVersions[0]
+    : undefined;
+  const result = useSelectedVersion(selectedVersion);
+  const version = result?.doc;
+  const busy = loading || (!!selectedVersion && !result);
+  const failure = error || result?.error;
   const [kind, setKind] = useState<SectionKind | "all">(initialKind);
   const [query, setQuery] = useState("");
   const normalizedQuery = query.trim().toLocaleLowerCase();
-  useEffect(() => {
-    if (
-      !selectedVersionId ||
-      !availableVersions.some((version) => version.id === selectedVersionId)
-    ) {
-      setSelectedVersionId(availableVersions[0]?.id ?? "");
+  const sourceEntries = useMemo(() => {
+    if (sourceMode === "library") {
+      return entries.filter(entry => showOtherLanguages || entry.language === document.language);
     }
-  }, [availableVersions, selectedVersionId]);
-  const sourceEntries = useMemo(
-    () =>
-      sourceMode === "library"
-        ? entries.filter(
-            (entry) => showOtherLanguages || entry.language === document.language,
-          )
-        : versionEntries.filter(
-            (entry) => entry.source_resume_id === selectedVersionId,
-          ),
-    [
-      document.language,
-      entries,
-      selectedVersionId,
-      showOtherLanguages,
-      sourceMode,
-      versionEntries,
-    ],
-  );
+    if (!version) return [];
+    return version.sections.flatMap(section => section.items.map(item => ({
+      id: `version-${version.id}-${section.id}-${item.id}`,
+      section_kind: section.kind,
+      section_title: section.title,
+      item,
+      source_resume_id: version.id,
+      source_resume_title: version.title,
+      source_filename: version.source.filename,
+      language: version.language,
+      created_at: version.created_at,
+      updated_at: version.updated_at,
+    })));
+  }, [document.language, entries, showOtherLanguages, sourceMode, version]);
   const hasOtherLanguageContent =
     sourceMode === "library"
       ? entries.some((entry) => entry.language !== document.language)
@@ -228,7 +230,7 @@ export function ContentLibraryDialog({
         >
           {sourceMode === "versions" && (
             <select
-              value={selectedVersionId}
+              value={selectedVersion?.id ?? ""}
               aria-label="选择简历版本"
               onChange={(event) => setSelectedVersionId(event.target.value)}
             >
@@ -284,17 +286,17 @@ export function ContentLibraryDialog({
             仅看可添加
           </label>
         </div>
-        {error && (
+        {failure && (
           <div className="content-library-error" role="alert">
-            <span>{error}</span>
+            <span>{failure}</span>
             <button type="button" className="text-button compact" onClick={onRetry}>
               重试
             </button>
           </div>
         )}
-        {loading ? (
+        {busy ? (
           <div className="content-library-empty" role="status">正在读取…</div>
-        ) : sourceMode === "versions" && !availableVersions.length ? (
+        ) : failure && !filteredEntries.length ? null : sourceMode === "versions" && !availableVersions.length ? (
           <div className="content-library-empty">
             <Files size={24} />
             <strong>{otherVersions.length
@@ -328,7 +330,7 @@ export function ContentLibraryDialog({
                   toggleInPlace(list ?? event.currentTarget, () => setReviewing(!reviewing));
                 }}>已选 {selected.size} 条{reviewing ? <ChevronDown size={16} /> : <ChevronUp size={16} />}</button>
               <button type="button" className="text-button compact" onClick={() => { setSelected(new Map()); setReviewing(false); }}>清空</button>
-              <button type="button" className="primary-button" disabled={loading || Boolean(error)}
+              <button type="button" className="primary-button" disabled={busy || Boolean(failure)}
                 onClick={() => {
                   onAddBullets([...selected.values()]);
                   setReviewing(false);

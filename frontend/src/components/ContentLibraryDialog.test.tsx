@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { api, ApiError } from "../api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   LibraryEntry,
@@ -9,7 +10,7 @@ import type {
 } from "../types";
 import { ContentLibraryDialog } from "./ContentLibraryDialog";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const currentItem: ResumeItem = {
   id: "current-item",
@@ -287,7 +288,7 @@ describe("ContentLibraryDialog actions", () => {
     expect(onSourceModeChange).toHaveBeenCalledWith("versions");
   });
 
-  it("browses a selected resume version separately from the personal library", () => {
+  it("browses a selected resume version separately from the personal library", async () => {
     const versionItem = makeItem("version-item", "版本专属项目", [
       { id: "version-bullet", text: "来自另一份简历的要点" },
     ]);
@@ -305,6 +306,7 @@ describe("ContentLibraryDialog actions", () => {
         },
       ],
     };
+    vi.spyOn(api, "get").mockResolvedValue(versionDocument);
     const props = renderItemDialog([technicalEntry], {
       versions: [versionDocument],
       sourceMode: "versions",
@@ -314,7 +316,7 @@ describe("ContentLibraryDialog actions", () => {
     expect(screen.getByRole("combobox", { name: "选择简历版本" })).toHaveValue(
       "resume-2",
     );
-    expect(screen.getByRole("heading", { name: "版本专属项目" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "版本专属项目" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "C++ 引擎" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "添加条目：版本专属项目" }));
@@ -330,7 +332,7 @@ describe("ContentLibraryDialog actions", () => {
     expect(screen.queryByRole("group", { name: "选择内容来源" })).not.toBeInTheDocument();
   });
 
-  it("hides other-language resume versions until explicitly requested", () => {
+  it("hides other-language resume versions until explicitly requested", async () => {
     const englishVersion: ResumeDocument = {
       ...structuredClone(document),
       id: "english-version",
@@ -338,13 +340,16 @@ describe("ContentLibraryDialog actions", () => {
       language: "en",
       source: { filename: "resume-en.md", format: "md" },
     };
+    const get = vi.spyOn(api, "get").mockResolvedValue(englishVersion);
     renderItemDialog([], {
       versions: [englishVersion],
       sourceMode: "versions",
     });
 
     expect(screen.getByText("没有其他中文简历版本")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("checkbox", { name: "显示其他语言内容" }));
+    expect(get).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole("checkbox", { name: "显示其他语言内容" })); });
+    expect(get).toHaveBeenCalledOnce();
 
     expect(screen.getByRole("combobox", { name: "选择简历版本" })).toHaveValue(
       "english-version",
@@ -352,6 +357,33 @@ describe("ContentLibraryDialog actions", () => {
     expect(
       screen.getByRole("option", { name: "[English] English Version" }),
     ).toBeInTheDocument();
+  });
+
+  it("loads only the selected snapshot and ignores a late result after switching", async () => {
+    const first = { ...document, id: "first", title: "版本一" };
+    const second = { ...document, id: "second", title: "版本二", revision: 0, sections: [
+      { ...document.sections[0], items: [technicalEntry.item] },
+    ] };
+    const third = { ...document, id: "third", title: "版本三" };
+    let resolve!: (doc: ResumeDocument) => void;
+    const get = vi.spyOn(api, "get").mockImplementationOnce(() => new Promise(done => { resolve = done; }))
+      .mockResolvedValueOnce(second).mockRejectedValueOnce(new ApiError("冲突", 409));
+    const props = renderItemDialog([], { versions: [document, first, second, third], sourceMode: "versions" });
+    expect(get).toHaveBeenCalledOnce();
+    expect(get.mock.calls[0][0]).toBe("first");
+    const picker = screen.getByLabelText("选择简历版本");
+    fireEvent.change(picker, { target: { value: "second" } });
+    expect(get.mock.calls[0][1]?.signal.aborted).toBe(true);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(get.mock.calls[1][1]?.revision).toBe(0);
+    await screen.findByRole("heading", { name: "C++ 引擎" });
+    await act(async () => resolve(first));
+    expect(screen.getByRole("heading", { name: "C++ 引擎" })).toBeVisible();
+    fireEvent.change(picker, { target: { value: "third" } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("所选版本已被修改");
+    expect(screen.queryByRole("heading", { name: "C++ 引擎" })).toBeNull();
+    fireEvent.click(screen.getByText("重试"));
+    expect(props.onRetry).toHaveBeenCalledOnce();
   });
 });
 
