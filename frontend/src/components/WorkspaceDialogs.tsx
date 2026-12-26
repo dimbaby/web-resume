@@ -53,6 +53,8 @@ function grouped(entries: LibraryEntry[]) {
   return Array.from(groups.values());
 }
 
+type LibrarySelection = { sections: ResumeSection[]; excluded: Set<string>; selected: ResumeSection[] };
+
 export function CreateDialog({ initial, fromLibrary, onClose }: {
   initial: ResumeLanguage; fromLibrary: boolean; onClose: () => void;
 }) {
@@ -60,29 +62,26 @@ export function CreateDialog({ initial, fromLibrary, onClose }: {
   const [title, setTitle] = useState("");
   const [pick, setPick] = useState(fromLibrary);
   const [reuse, setReuse] = useState(false);
-  const [sections, setSections] = useState<ResumeSection[]>([]);
-  const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  const [choices, setChoices] = useState<Partial<Record<ResumeLanguage, LibrarySelection>>>({});
+  const choice = choices[language];
+  const [readError, setReadError] = useState("");
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
   useEffect(() => {
+    if (!pick || choice || readError) return;
     let active = true;
-    setError("");
-    setLoading(true);
-    setSections([]);
     api.library({ language }).then((entries) => {
       if (!active) return;
-      const values = grouped(entries);
-      setSections(values);
-      setExcluded(excludeAll(values));
-    }).catch((e: Error) => { if (active) setError(e.message); })
-      .finally(() => { if (active) setLoading(false); });
+      const sections = grouped(entries);
+      const value = { sections, excluded: excludeAll(sections), selected: [] };
+      setChoices(current => ({ ...current, [language]: value }));
+    }).catch((e: Error) => { if (active) setReadError(e.message || "未能读取素材库"); });
     return () => { active = false; };
-  }, [language]);
-  const selected = pick ? selectedImportSections(sections, excluded) : [];
-  const count = selected.flatMap((s) => s.items).length;
-  const dirty = !!(title.trim() || count || reuse);
+  }, [language, pick, choice, readError]);
+  const selected = pick && choice ? choice.selected : [];
+  const count = selected.reduce((sum, section) => sum + section.items.length, 0);
+  const dirty = !!(title.trim() || reuse || Object.values(choices).some(value => value.selected.length));
   usePreventUnload(busy || dirty);
   function close() {
     if (!busy && (!dirty || window.confirm("放弃尚未创建的简历和当前选择？"))) onClose();
@@ -105,17 +104,21 @@ export function CreateDialog({ initial, fromLibrary, onClose }: {
     <div className="field-grid workspace-fields">
       <label>版本名称<input value={title} maxLength={120} data-dialog-initial-focus
         placeholder="例如：产品设计 · 秋招" onChange={(e) => setTitle(e.target.value)} /></label>
-      <Language value={language} onChange={setLanguage} />
+      <Language value={language} onChange={next => { setReadError(""); setError(""); setLanguage(next); }} />
     </div>
     <label className="workspace-check"><input type="checkbox" checked={reuse}
       onChange={(e) => setReuse(e.target.checked)} />沿用最近编辑版本的姓名、联系方式和照片</label>
     <div className="creation-modes">
       <button aria-pressed={pick} onClick={() => setPick(true)}><Library size={17} />从素材库挑选</button>
-      <button aria-pressed={!pick} onClick={() => setPick(false)}><FilePlus2 size={17} />空白简历</button>
+      <button aria-pressed={!pick} onClick={() => { setPick(false); setReadError(""); }}><FilePlus2 size={17} />空白简历</button>
     </div>
-    {pick && (loading ? <p role="status">正在读取素材…</p> : sections.length ?
-      <ImportSelection key={language} sections={sections} selectedSections={selected}
-        excluded={excluded} onChange={setExcluded} /> :
+    {pick && (readError ? <p role="alert">读取素材库失败：{readError}{" "}
+      <button className="text-button compact" onClick={() => setReadError("")}>重新读取</button>
+    </p> : !choice ? <p role="status">正在读取素材…</p> : choice.sections.length ?
+      <ImportSelection key={language} sections={choice.sections} selectedSections={selected}
+        excluded={choice.excluded} onChange={excluded => setChoices(current => ({
+          ...current, [language]: { ...choice, excluded, selected: selectedImportSections(choice.sections, excluded) },
+        }))} /> :
       <p>此语言下还没有素材。可以先创建空白简历，或在「素材库」中添加经历。</p>)}
   </WorkspaceDialog>;
 }

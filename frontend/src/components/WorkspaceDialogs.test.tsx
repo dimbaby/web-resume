@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "../api";
@@ -19,6 +19,53 @@ const entry: StoredMaterial = {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("素材与简历", () => {
+  it("keeps separate selections for each language and fetches nothing in blank mode", async () => {
+    const list = vi.spyOn(api, "library").mockResolvedValueOnce([entry])
+      .mockResolvedValueOnce([{ ...entry, language: "en", section_title: "Projects" }]);
+    const create = vi.spyOn(api, "create").mockRejectedValue(new Error("已拦截测试请求"));
+    render(<MemoryRouter><CreateDialog initial="zh" fromLibrary={false} onClose={vi.fn()} /></MemoryRouter>);
+    expect(list).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("版本名称"), { target: { value: "切换测试" } });
+    const setLanguage = (value: string) => fireEvent.change(screen.getByRole("combobox"), { target: { value } });
+    fireEvent.click(screen.getByText("从素材库挑选"));
+    fireEvent.click(await screen.findByText("全选"));
+    setLanguage("en");
+    expect(screen.getByText("创建并编辑")).toBeDisabled();
+    await screen.findByText("Projects");
+    expect(screen.getByText("创建并编辑")).toBeDisabled();
+    fireEvent.click(screen.getByText("空白简历"));
+    setLanguage("zh");
+    fireEvent.click(screen.getByText("从素材库挑选"));
+    expect(screen.getByLabelText("保留模块：项目经历")).toBeChecked();
+    expect(list).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByText("创建并编辑"));
+    await screen.findByText("已拦截测试请求");
+    expect(create.mock.calls[0][1]).toBe("zh");
+    expect(create.mock.calls[0][2].map(s => s.title)).toEqual(["项目经历"]);
+  });
+
+  it("ignores stale errors after switching to a different language", async () => {
+    let fail!: (error: Error) => void;
+    vi.spyOn(api, "library").mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }))
+      .mockResolvedValueOnce([{ ...entry, language: "en", section_title: "Projects" }]);
+    render(<MemoryRouter><CreateDialog initial="zh" fromLibrary onClose={vi.fn()} /></MemoryRouter>);
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "en" } });
+    await screen.findByText("Projects");
+    await act(async () => fail(new Error("中文读取超时")));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Projects")).toBeVisible();
+  });
+
+  it("distinguishes unavailable materials from an empty library and retries in place", async () => {
+    vi.spyOn(api, "library").mockRejectedValueOnce(new Error("暂时无法读取")).mockResolvedValueOnce([entry]);
+    render(<MemoryRouter><CreateDialog initial="zh" fromLibrary onClose={vi.fn()} /></MemoryRouter>);
+    expect(await screen.findByRole("alert")).toHaveTextContent("暂时无法读取");
+    expect(screen.queryByText(/还没有素材/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "重新读取" }));
+    await screen.findByText("项目经历");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("creates a snapshot from only one checked bullet, with no automatic profile inclusion", async () => {
     const list = vi.spyOn(api, "library").mockResolvedValue([entry]);
     const create = vi.spyOn(api, "create").mockRejectedValue(new Error("测试提示"));
