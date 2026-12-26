@@ -4,7 +4,6 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useWorkspaceBlocker } from "../components/useWorkspaceBlocker";
 import { api } from "../api";
 import { Brand } from "../components/Brand";
-import "./import.css";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ImportSelection, sectionKey, selectedImportSections } from "../components/ImportSelection";
 import { RESUME_LANGUAGE_OPTIONS } from "../resumeLanguage";

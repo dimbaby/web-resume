@@ -30,7 +30,6 @@ import { SectionEditor } from "../components/SectionEditor";
 import { Brand } from "../components/Brand";
 import { ResumeOutline } from "../components/ResumeOutline";
 import { usePreviewZoom, PREVIEW_ZOOM_MIN, PREVIEW_ZOOM_MAX } from "../components/usePreviewZoom";
-import "./editor.css";
 import {
   DEFAULT_APPEARANCE,
   DENSITY_LIMITS,

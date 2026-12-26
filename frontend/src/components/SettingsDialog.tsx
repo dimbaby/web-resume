@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Copy, Database, FolderOpen, History, RefreshCw, Terminal, X } from "lucide-react";
 import { api, type ReleaseInfo, type Snapshot, type WorkspaceSettings } from "../api";
 import { useDialogFocus, usePreventUnload } from "./useDialogFocus";
-import "./settings.css";
 
 const tabs = [
   { title: "资料库", icon: Database },

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MutableRefObject, PropsWithChildren } from "react";
 import {
   ArchiveRestore, Files, HardDrive, History, LayoutGrid, List, Search, SquarePen,
@@ -14,16 +14,16 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { Brand } from "../components/Brand";
 import { ResumeThumbnail } from "../components/ResumeThumbnail";
-import "./home.css";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { NameDialog } from "../components/NameDialog";
 import { resumeLanguageLabel } from "../resumeLanguage";
 import type { ResumeSummary } from "../types";
 import { formatTime } from "../utils";
-import { CreateDialog } from "../components/WorkspaceDialogs";
-import { MaterialsPanel } from "./MaterialsPanel";
 import { SettingsDialog } from "../components/SettingsDialog";
 import { usePreventUnload } from "../components/useDialogFocus";
+
+const CreateDialog = lazy(async () => ({ default: (await import("../components/WorkspaceDialogs")).CreateDialog }));
+const MaterialsPanel = lazy(async () => ({ default: (await import("./MaterialsPanel")).MaterialsPanel }));
 
 type ArchivePosition = {
   query: string;
@@ -314,8 +314,10 @@ export function HomePage() {
       </aside>
       <input ref={restoreRef} hidden type="file" accept=".zip,application/zip"
         onChange={(event) => setRestoreFile(event.target.files?.[0] ?? null)} />
-      {creating && <CreateDialog initial={creating} fromLibrary={materials || resumes.length > 0}
-        onClose={() => setCreating(null)} />}
+      {creating && <Suspense fallback={<div className="modal-backdrop" role="status">正在加载新建窗口…</div>}>
+        <CreateDialog initial={creating} fromLibrary={materials || resumes.length > 0}
+          onClose={() => setCreating(null)} />
+      </Suspense>}
       {settings && <SettingsDialog onClose={() => setSettings(false)} onRestored={() => {
         setRestoreEpoch((value) => value + 1);
         resetFilters();
@@ -323,7 +325,9 @@ export function HomePage() {
         setError("");
         void refreshLibrary(true);
       }} />}
-      {materials ? <MaterialsPanel key={restoreEpoch} onCreate={setCreating} message={error || notice} /> :
+      {materials ? <Suspense fallback={<section className="archive" role="status">正在加载素材库…</section>}>
+        <MaterialsPanel key={restoreEpoch} onCreate={setCreating} message={error || notice} />
+      </Suspense> :
       <section ref={archiveRef} className="archive" key={deleted ? "trash" : "resumes"} tabIndex={0}
         aria-label={deleted ? "回收站列表" : "全部简历"}>
         <header className="archive-heading">

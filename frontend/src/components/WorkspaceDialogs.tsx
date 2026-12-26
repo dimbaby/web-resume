@@ -8,7 +8,6 @@ import { uid } from "../utils";
 import { excludeAll, ImportSelection, selectedImportSections } from "./ImportSelection";
 import { ItemFields } from "./SectionEditor";
 import { useDialogFocus, usePreventUnload } from "./useDialogFocus";
-import "./workspace.css";
 
 export const sectionNames = {
   education: ["教育经历", "Education"], experience: ["实习经历", "Work Experience"],

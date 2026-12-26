@@ -10,7 +10,6 @@ import { ExportDialog, MaterialDialog, sectionNames } from "../components/Worksp
 import { toggleInPlace } from "../components/toggleInPlace";
 import { itemHeading, plain } from "../utils";
 import type { Material, ResumeLanguage, SectionKind, StoredMaterial } from "../types";
-import "./materials.css";
 
 export function MaterialsPanel({ onCreate, message }: {
   onCreate: (language: ResumeLanguage) => void; message: string;
