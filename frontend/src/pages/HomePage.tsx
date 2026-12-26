@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { MutableRefObject, PropsWithChildren } from "react";
 import {
   ArchiveRestore, Files, HardDrive, History, LayoutGrid, List, Search, SquarePen,
   DatabaseBackup, Plus, Library, Settings,
@@ -23,7 +24,26 @@ import { CreateDialog } from "../components/WorkspaceDialogs";
 import { MaterialsPanel } from "./MaterialsPanel";
 import { SettingsDialog } from "../components/SettingsDialog";
 
+type ArchivePosition = {
+  query: string;
+  language: "all" | "zh" | "en";
+  view: "grid" | "list";
+  scrollTop: number;
+};
+
+// 搜索词可能包含个人信息，只在当前窗口返回版本库时使用一次。
+const ReturnPosition = createContext<MutableRefObject<ArchivePosition | null> | null>(null);
+
+export function ArchiveNavigation({ children }: PropsWithChildren) {
+  const position = useRef<ArchivePosition | null>(null);
+  return <ReturnPosition.Provider value={position}>{children}</ReturnPosition.Provider>;
+}
+
 export function HomePage() {
+  const position = useContext(ReturnPosition);
+  const returning = useRef(position?.current);
+  const archiveRef = useRef<HTMLElement>(null);
+  const requestId = useRef(0);
   const [resumes, setResumes] = useState<ResumeSummary[]>([]);
   const [trash, setTrash] = useState<ResumeSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -34,6 +54,7 @@ export function HomePage() {
   const [versionOnly, setVersionOnly] = useState(false);
   const [restoreEpoch, setRestoreEpoch] = useState(0);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
   const [renameTarget, setRenameTarget] = useState<ResumeSummary | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ResumeSummary | null>(null);
@@ -80,16 +101,20 @@ export function HomePage() {
   }, []);
 
   async function refreshLibrary(showLoading = false) {
+    const request = ++requestId.current;
     if (showLoading) setLoading(true);
     try {
       const [active, deleted] = await Promise.all([api.list(), api.trash()]);
+      if (request !== requestId.current) return;
       setResumes(active);
       setTrash(deleted);
-      setError("");
+      setLoadError("");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "读取版本库失败");
+      if (request === requestId.current) {
+        setLoadError(reason instanceof Error ? reason.message : "读取版本库失败");
+      }
     } finally {
-      if (showLoading) setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
   }
 
@@ -97,7 +122,10 @@ export function HomePage() {
     void refreshLibrary(true);
     const onFocus = () => { void refreshLibrary(); };
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    return () => {
+      requestId.current++;
+      window.removeEventListener("focus", onFocus);
+    };
   }, []);
 
   async function importFile(file?: File) {
@@ -118,6 +146,7 @@ export function HomePage() {
   async function renameResume(resume: ResumeSummary, title: string) {
     try {
       const saved = await api.rename(resume.id, title, resume.revision);
+      requestId.current++;
       setResumes((current) =>
         current.map((value) =>
           value.id === resume.id
@@ -147,6 +176,7 @@ export function HomePage() {
   }
 
   async function restoreResume(resume: ResumeSummary) {
+    setError("");
     try {
       await api.restoreResume(resume.id, resume.revision);
       await refreshLibrary();
@@ -157,6 +187,7 @@ export function HomePage() {
   }
 
   async function purgeResume(resume: ResumeSummary) {
+    setError("");
     try {
       await api.purge(resume.id, resume.revision);
       await refreshLibrary();
@@ -167,6 +198,7 @@ export function HomePage() {
   }
 
   async function downloadBackup() {
+    setError("");
     try {
       const backup = await api.backup();
       const url = URL.createObjectURL(backup.blob);
@@ -184,6 +216,7 @@ export function HomePage() {
   }
 
   async function restoreBackup(file: File) {
+    setError("");
     try {
       await api.restoreBackup(file);
       setRestoreEpoch((epoch) => epoch + 1);
@@ -198,9 +231,21 @@ export function HomePage() {
   }
 
   const [deleted, setDeleted] = useState(false);
-  const [query, setQuery] = useState("");
-  const [language, setLanguage] = useState<"all" | "zh" | "en">("all");
-  const [view, setView] = useState<"grid" | "list">("grid");
+  const [query, setQuery] = useState(returning.current?.query ?? "");
+  const [language, setLanguage] = useState<ArchivePosition["language"]>(returning.current?.language ?? "all");
+  const [view, setView] = useState<ArchivePosition["view"]>(returning.current?.view ?? "grid");
+
+  useLayoutEffect(() => {
+    if (loading || loadError || !returning.current || !archiveRef.current) return;
+    archiveRef.current.scrollTop = returning.current.scrollTop;
+    returning.current = null;
+    if (position) position.current = null;
+  }, [loading, loadError, position]);
+
+  function editResume(id: string) {
+    if (position) position.current = { query, language, view, scrollTop: archiveRef.current?.scrollTop ?? 0 };
+    navigate("/edit/" + id);
+  }
   const library = deleted ? trash : resumes;
   const needle = query.trim().toLocaleLowerCase();
   const visible = library.filter((resume) =>
@@ -260,7 +305,7 @@ export function HomePage() {
         void refreshLibrary(true);
       }} />}
       {materials ? <MaterialsPanel key={restoreEpoch} onCreate={setCreating} message={error || notice} /> :
-      <section className="archive" key={deleted ? "trash" : "resumes"} tabIndex={0}
+      <section ref={archiveRef} className="archive" key={deleted ? "trash" : "resumes"} tabIndex={0}
         aria-label={deleted ? "回收站列表" : "全部简历"}>
         <header className="archive-heading">
           <h1>{deleted ? "回收站" : "我的简历"}</h1>
@@ -283,6 +328,10 @@ export function HomePage() {
         <input ref={inputRef} hidden type="file" accept=".md,.markdown,.docx,.json"
           onChange={(event) => importFile(event.target.files?.[0])} />
 
+        {loadError && <div className="error-banner" role="alert">
+          {loadError} <button className="text-button compact" disabled={loading}
+            onClick={() => void refreshLibrary(!library.length)}>重试</button>
+        </div>}
         {error && <div className="error-banner" role="alert">{error}</div>}
         {notice && <div className="notice-banner" role="status">{notice}</div>}
 
@@ -292,7 +341,7 @@ export function HomePage() {
               <span><History size={16} />最近编辑</span>
               <h2 title={latest.title}>{latest.title}</h2>
               <p>{formatTime(latest.updated_at)} 更新　·　{latest.section_count} 个模块　·　{resumeLanguageLabel(latest.language, true)}</p>
-              <button className="primary-button" onClick={() => navigate("/edit/" + latest.id)}>
+              <button className="primary-button" onClick={() => editResume(latest.id)}>
                 <SquarePen size={16} /> 继续编辑
               </button>
             </div>
@@ -327,7 +376,7 @@ export function HomePage() {
         )}
         {loading ? (
           <div className="empty-library" role="status">正在读取本地版本库…</div>
-        ) : library.length === 0 ? (
+        ) : loadError && !library.length ? null : library.length === 0 ? (
           <div className="empty-library">
             {deleted ? <Trash2 size={32} /> : <FolderOpen size={36} />}
             <strong>{deleted ? "回收站为空" : "导入第一份简历"}</strong>
@@ -347,7 +396,7 @@ export function HomePage() {
               <article className="resume-card" key={resume.id}>
                 {!deleted && (
                   <button className="open-resume" aria-label={"编辑 " + resume.title}
-                    onClick={() => navigate("/edit/" + resume.id)} />
+                    onClick={() => editResume(resume.id)} />
                 )}
                 {!deleted && view === "grid" ? (
                   <div className="resume-cover"><ResumeThumbnail resume={resume} /></div>

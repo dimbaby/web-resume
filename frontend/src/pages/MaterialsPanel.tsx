@@ -25,9 +25,11 @@ export function MaterialsPanel({ onCreate, message }: {
   const [exporting, setExporting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
   const [refresh, setRefresh] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
+  const requestId = useRef(0);
   useEffect(() => {
     if (editing || loading || confirm) return;
     const onFocus = () => setRefresh((value) => value + 1);
@@ -35,12 +37,18 @@ export function MaterialsPanel({ onCreate, message }: {
     return () => window.removeEventListener("focus", onFocus);
   }, [editing, loading, confirm]);
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    api.materials(trash).then((rows) => { if (active) setEntries(rows); })
-      .catch((e: Error) => { if (active) setError(e.message); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    // 回到窗口时后台刷新，保留已展开的长经历和滚动位置。
+    const request = ++requestId.current;
+    api.materials(trash).then((rows) => {
+      if (request !== requestId.current) return;
+      setEntries(rows);
+      setLoadError("");
+    }).catch((e: Error) => {
+      if (request === requestId.current) setLoadError(e.message || "读取素材库失败");
+    }).finally(() => {
+      if (request === requestId.current) setLoading(false);
+    });
+    return () => { requestId.current++; };
   }, [trash, refresh]);
 
   function reset() {
@@ -48,6 +56,7 @@ export function MaterialsPanel({ onCreate, message }: {
   }
 
   async function act(task: () => Promise<string>) {
+    requestId.current++;
     setLoading(true); setConfirm(null); setError(""); setNotice("");
     try {
       setNotice(await task());
@@ -106,6 +115,10 @@ export function MaterialsPanel({ onCreate, message }: {
       {!trash && <button className="text-button" onClick={() => onCreate(language)}>
         <FilePlus2 size={16} />用素材新建简历</button>}
     </div>
+    {loadError && <div className="error-banner" role="alert">
+      {loadError} <button type="button" className="text-button compact" disabled={loading}
+        onClick={() => setRefresh(value => value + 1)}>重试</button>
+    </div>}
     {error && <div className="error-banner" role="alert">{error}</div>}
     {(notice || message) && <div className="notice-banner" role="status">{notice || message}</div>}
     <div className="archive-toolbar">
@@ -125,14 +138,16 @@ export function MaterialsPanel({ onCreate, message }: {
     </div>
     <div className="material-tools">
       <span>{visible.length} 段经历 · {visible.reduce((n, e) => n + e.item.bullets.length, 0)} 条要点</span>
-      <button className="text-button" disabled={loading} onClick={() => { reset(); setTrash(!trash); }}>
+      <button className="text-button" disabled={loading} onClick={() => {
+        reset(); setEntries([]); setLoadError(""); setLoading(true); setTrash(!trash);
+      }}>
         {trash ? <><Library size={15} />返回素材库</> : <><ArchiveRestore size={15} />素材回收站</>}
       </button>
       {!trash && <button className="text-button" disabled={loading} onClick={() => setConfirm("reparse")}>
         <RefreshCw size={14} />从原件补录</button>}
     </div>
     {loading ? <div className="empty-library" role="status">正在读取素材…</div> :
-      !visible.length ? <div className="empty-library">
+      loadError && !entries.length ? null : !visible.length ? <div className="empty-library">
         <Library size={32} />
         <strong>{kind || needle ? "没有匹配的素材" : trash ? "暂无已移出的素材" : "从一段经历开始"}</strong>
         {kind || needle ? <button className="text-button" onClick={reset}>清除筛选</button> :
@@ -145,6 +160,7 @@ export function MaterialsPanel({ onCreate, message }: {
       )}</div>}
     {editing && <MaterialDialog {...editing} onClose={() => setEditing(null)}
       onSaved={(entry) => {
+        requestId.current++;
         setEditing(null); reset(); setLanguage(entry.language);
         setEntries((current) => [entry, ...current.filter((row) => row.id !== entry.id)]);
         setNotice("素材已保存。");

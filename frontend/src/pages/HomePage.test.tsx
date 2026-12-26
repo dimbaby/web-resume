@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { api } from "../api";
-import { HomePage } from "./HomePage";
+import { ArchiveNavigation, HomePage } from "./HomePage";
 
 vi.mock("../api", () => ({ api: { list: vi.fn(), trash: vi.fn(), get: vi.fn() } }));
 
@@ -77,5 +77,47 @@ describe("版本库", () => {
     fireEvent.click(screen.getByRole("button", { name: /回收站/ }));
     expect(screen.getByRole("button", { name: "恢复 旧版" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "编辑 旧版" })).toBeNull();
+  });
+
+  it("restores search, language, view and position once when returning from an editor", async () => {
+    vi.mocked(api.list).mockResolvedValue([doc]);
+    vi.mocked(api.trash).mockResolvedValue([]);
+    vi.mocked(api.get).mockRejectedValue(new Error("无预览"));
+    render(<ArchiveNavigation><MemoryRouter><Routes>
+      <Route path="/" element={<HomePage />} />
+      <Route path="/edit/:id" element={<Link to="/">返回</Link>} />
+    </Routes></MemoryRouter></ArchiveNavigation>);
+    fireEvent.click(await screen.findByRole("button", { name: "列表视图" }));
+    fireEvent.click(screen.getByRole("button", { name: "中文" }));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "岗位" } });
+    const region = () => screen.getByRole("region", { name: "全部简历" });
+    region().scrollTop = 421;
+    fireEvent.click(screen.getByRole("button", { name: "编辑 岗位版" }));
+    fireEvent.click(await screen.findByText("返回"));
+    expect(await screen.findByRole("searchbox")).toHaveValue("岗位");
+    expect(screen.getByRole("button", { name: "列表视图" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "中文" })).toHaveAttribute("aria-pressed", "true");
+    expect(region().scrollTop).toBe(421);
+    region().scrollTop = 602;
+    await act(async () => { fireEvent.focus(window); });
+    expect(region().scrollTop).toBe(602);
+  });
+
+  it("discards late responses and offers retry instead of a misleading empty state", async () => {
+    let finish!: (rows: typeof doc[]) => void;
+    vi.mocked(api.list).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockRejectedValueOnce(new Error("暂不可用")).mockResolvedValue([{ ...doc, title: "新名字" }]);
+    vi.mocked(api.trash).mockResolvedValue([]);
+    vi.mocked(api.get).mockRejectedValue(new Error("无预览"));
+    openLibrary();
+    fireEvent.focus(window);
+    expect(await screen.findByRole("alert")).toHaveTextContent("暂不可用");
+    expect(screen.queryByText("导入第一份简历")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    await screen.findByRole("button", { name: "编辑 新名字" });
+    await act(async () => finish([doc]));
+    expect(screen.queryByRole("button", { name: "编辑 岗位版" })).toBeNull();
+    expect(screen.getByRole("button", { name: "编辑 新名字" })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

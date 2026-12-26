@@ -1,6 +1,6 @@
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import { EditorPage } from "./pages/EditorPage";
-import { HomePage } from "./pages/HomePage";
+import { ArchiveNavigation, HomePage } from "./pages/HomePage";
 import { ImportReviewPage } from "./pages/ImportReviewPage";
 import { PrintPage } from "./pages/PrintPage";
 
@@ -12,5 +12,5 @@ const router = createBrowserRouter([
 ]);
 
 export default function App() {
-  return <RouterProvider router={router} />;
+  return <ArchiveNavigation><RouterProvider router={router} /></ArchiveNavigation>;
 }
