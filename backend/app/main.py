@@ -5,6 +5,7 @@ import sqlite3
 from contextlib import ExitStack, asynccontextmanager
 from io import BytesIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Annotated, Optional
 from uuid import uuid4
 
@@ -470,7 +471,7 @@ async def upload_photo(
     suffix = Path(file.filename or "photo.jpg").suffix.lower()
     if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
         raise HTTPException(status_code=415, detail="照片仅支持 JPG、PNG 或 WebP。")
-    data = await file.read()
+    data = await file.read(8 * 1024 * 1024 + 1)
     if not data or len(data) > 8 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="照片为空或超过 8MB。")
     try:
@@ -489,11 +490,14 @@ async def upload_photo(
 
 @app.post("/api/backup")
 def create_backup() -> FileResponse:
-    path = backup.create_full_backup(
-        backup_dir=BACKUP_DIR,
-        asset_dir=ASSET_DIR,
-        upload_dir=UPLOAD_DIR,
-    )
+    try:
+        path = backup.create_full_backup(
+            backup_dir=BACKUP_DIR,
+            asset_dir=ASSET_DIR,
+            upload_dir=UPLOAD_DIR,
+        )
+    except (OSError, sqlite3.Error, ValueError) as error:
+        raise HTTPException(503, f"备份失败：{error}") from error
     return FileResponse(
         path,
         media_type="application/zip",
@@ -501,23 +505,37 @@ def create_backup() -> FileResponse:
     )
 
 
+MAX_RESTORE_BYTES = 512 * 1024 * 1024
+
+
 @app.post("/api/restore")
-async def restore_backup(file: UploadFile = File(...)) -> dict[str, object]:
-    data = await file.read()
-    if not data or len(data) > 512 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="备份为空或超过 512MB。")
-    backup_name = f"imported-{uuid4().hex}.zip"
-    backup_path = BACKUP_DIR / backup_name
-    backup_path.write_bytes(data)
+def restore_backup(file: UploadFile = File(...)) -> dict[str, object]:
+    if file.size is not None and not 0 < file.size <= MAX_RESTORE_BYTES:
+        raise HTTPException(400, "备份为空或超过 512MB。")
     try:
-        result = backup.restore_full_backup(
-            backup_path,
-            backup_dir=BACKUP_DIR,
-            asset_dir=ASSET_DIR,
-            upload_dir=UPLOAD_DIR,
-        )
-    except (backup.BackupArchiveError, db.InvalidBackupError, ValueError) as exc:
+        with TemporaryDirectory(dir=BACKUP_DIR, prefix=".import-") as folder:
+            backup_path = Path(folder) / "upload.partial"
+            size = 0
+            with backup_path.open("xb") as output:
+                backup_path.chmod(0o600)
+                while chunk := file.file.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > MAX_RESTORE_BYTES:
+                        raise HTTPException(400, "备份为空或超过 512MB。")
+                    output.write(chunk)
+            if not size:
+                raise HTTPException(400, "备份为空或超过 512MB。")
+            result = backup.restore_full_backup(
+                backup_path,
+                backup_dir=BACKUP_DIR,
+                asset_dir=ASSET_DIR,
+                upload_dir=UPLOAD_DIR,
+                keep_import=True,
+            )
+    except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (OSError, sqlite3.Error) as exc:
+        raise HTTPException(503, f"无法恢复备份：{exc}") from exc
     return {
         "status": "ok",
         "safety_backup": result.safety_backup.name,

@@ -27,11 +27,10 @@ def prepare_data(*, linking=False, require_existing=False):
         if not source.execute("PRAGMA table_info(resumes)").fetchone():
             raise ValueError("选择的文件夹不包含有效的简历数据库。")
     if linking or not {"managed", "revision", "deleted_at", "language", "updated_at"} <= columns:
-        archive = backup.create_full_backup(
+        backup.create_full_backup(
             backup_dir=settings.BACKUP_DIR, asset_dir=settings.ASSET_DIR,
             upload_dir=settings.UPLOAD_DIR, before_migration=True,
         )
-        backup.validate_full_backup(archive)
 
 
 async def serve():

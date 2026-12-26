@@ -11,7 +11,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app import backup, db, main
+from backend.app import backup, db, main, workspace
 from backend.app.schemas import Material
 from backend.tests.fixtures import build_sample_docx
 
@@ -255,6 +255,10 @@ def test_full_backup_api_restores_database_assets_and_uploads(
         )
 
     assert restored.status_code == 200
+    imported, = (tmp_path / "backups").glob("imported-*.zip")
+    assert imported.read_bytes() == response.content
+    assert not list((tmp_path / "backups").glob(".*-*"))
+    assert not list((tmp_path / "backups").glob("*-stage-*"))
     assert restored.json()["restored_files"] == 2
     assert restored.json()["quarantined_files"] == 1
     assert db.get_resume(document.id).title == "基础简历"
@@ -303,6 +307,68 @@ def test_restore_rejects_zip_traversal_without_changing_data(
     assert response.status_code == 422
     assert db.get_resume(document.id).title == "基础简历"
     assert not (tmp_path / "outside.txt").exists()
+    assert workspace.history(tmp_path) == []
+
+
+def test_an_interrupted_manual_backup_is_not_a_restore_point(tmp_path, monkeypatch) -> None:
+    configure_storage(tmp_path, monkeypatch)
+    create_document()
+    (tmp_path / "uploads" / "sample.md").write_text("正文", encoding="utf-8")
+
+    def interrupt(*args, **kwargs):
+        assert workspace.history(tmp_path) == []
+        raise OSError("模拟空间不足")
+
+    monkeypatch.setattr(backup, "_add_file", interrupt)
+    with TestClient(main.app) as client:
+        response = client.post("/api/backup")
+    assert response.status_code == 503
+    assert "模拟空间不足" in response.json()["detail"]
+    assert workspace.history(tmp_path) == []
+
+
+def test_invalid_backup_limits_do_not_publish_unrestorable_archive(tmp_path, monkeypatch):
+    configure_storage(tmp_path, monkeypatch)
+    create_document()
+    monkeypatch.setattr(backup, "MAX_MANIFEST_SIZE", 128)
+    with pytest.raises(backup.BackupArchiveError, match="manifest.json"):
+        backup.create_full_backup(
+            backup_dir=tmp_path / "backups", asset_dir=tmp_path / "assets", upload_dir=tmp_path / "uploads",
+        )
+    assert workspace.history(tmp_path) == []
+
+
+def test_external_restore_is_bounded_without_relying_on_content_length(tmp_path, monkeypatch):
+    configure_storage(tmp_path, monkeypatch)
+    document = create_document()
+    monkeypatch.setattr(main, "MAX_RESTORE_BYTES", 20)
+
+    class BoundedReader(BytesIO):
+        def read(self, size=-1):
+            assert 0 < size <= 1024 * 1024
+            return super().read(min(8, size))
+
+    for content in (b"", b"a" * 21):
+        with pytest.raises(main.HTTPException) as reason:
+            main.restore_backup(main.UploadFile(BoundedReader(content), filename="invalid.zip"))
+        assert reason.value.status_code == 400
+    assert db.get_resume(document.id).revision == document.revision
+    assert not list((tmp_path / "backups").iterdir())
+
+
+def test_backup_target_cannot_include_itself_or_replace_existing_file(tmp_path, monkeypatch):
+    configure_storage(tmp_path, monkeypatch)
+    create_document()
+    uploads = tmp_path / "uploads"
+    existing = tmp_path / "my-backup.zip"
+    existing.write_bytes(b"pre-existing")
+    options = dict(backup_dir=tmp_path / "backups", asset_dir=tmp_path / "assets", upload_dir=uploads)
+    with pytest.raises(FileExistsError):
+        backup.create_full_backup(**options, destination=existing)
+    with pytest.raises(backup.BackupArchiveError, match="原件目录之外"):
+        backup.create_full_backup(**options, destination=uploads / "nested" / "recursive.zip")
+    assert existing.read_bytes() == b"pre-existing"
+    assert not list(uploads.iterdir())
 
 
 def test_restore_attachment_failure_rolls_back_database_and_files(

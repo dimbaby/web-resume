@@ -103,12 +103,8 @@ def snapshot(root: Path, *, daily=False) -> Path:
         stat = target.stat()
         _verified(target, stat.st_mtime_ns, stat.st_size)
         return target
-    temp = folder / ("." + name + "-" + uuid4().hex + ".partial")
     backup.create_full_backup(backup_dir=folder, asset_dir=root / "assets", upload_dir=root / "uploads",
-                              destination=temp, before_migration=True)
-    temp.chmod(0o600)
-    backup.validate_full_backup(temp)
-    temp.replace(target)
+                              destination=target, before_migration=True)
     return target
 
 

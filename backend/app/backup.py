@@ -6,6 +6,7 @@ import shutil
 import stat
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
 from typing import Any, BinaryIO
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
@@ -59,10 +60,6 @@ class QuarantinedFile:
     quarantine_path: Path
 
 
-def _sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
 def _copy_and_hash(source: BinaryIO, destination: BinaryIO) -> tuple[int, str]:
     digest = hashlib.sha256()
     size = 0
@@ -94,6 +91,9 @@ def _add_file(
     source_path: Path,
     archive_path: str,
 ) -> dict[str, Any]:
+    _validate_member_name(archive_path)
+    if source_path.stat().st_size > MAX_MEMBER_SIZE:
+        raise BackupArchiveError(f"备份成员过大：{archive_path}")
     with source_path.open("rb") as source, archive.open(
         archive_path, "w", force_zip64=True
     ) as destination:
@@ -114,52 +114,62 @@ def create_full_backup(
     archive_path = Path(destination) if destination else (
         backup_dir / f"web-resume-{timestamp}-{uuid4().hex[:8]}.zip"
     )
+    # 命令行允许自选目标；若指向附件目录，可能把临时快照和 ZIP 本身再次打包。
+    if any(root.resolve() in archive_path.resolve().parents for root in (asset_dir, upload_dir)):
+        raise BackupArchiveError("请将备份保存在照片和上传原件目录之外。")
     archive_path.parent.mkdir(parents=True, exist_ok=True)
-    if archive_path.exists():
+    if archive_path.exists() or archive_path.is_symlink():
         raise FileExistsError(f"备份文件已存在：{archive_path}")
+    # 在同一文件系统中生成全新的临时快照。完成读回校验前不发布可恢复的 ZIP。
+    with TemporaryDirectory(dir=archive_path.parent, prefix=".backup-") as folder:
+        database_path = Path(folder) / "snapshot.sqlite3"
+        if before_migration:
+            db.snapshot_existing_database(database_path)
+        else:
+            db.backup_database(database_path)
+        staged = Path(folder) / "archive.partial"
+        _write_archive(staged, database_path, asset_dir, upload_dir)
+        staged.chmod(0o600)
+        validate_full_backup(staged)
+        if archive_path.exists() or archive_path.is_symlink():
+            raise FileExistsError(f"备份文件已存在：{archive_path}")
+        staged.replace(archive_path)
+    return archive_path
 
-    # The final archive path first holds the SQLite online snapshot. Once its
-    # bytes are in memory, ZipFile replaces that same path with the archive.
-    if before_migration:
-        db.snapshot_existing_database(archive_path)
-    else:
-        db.backup_database(archive_path)
-    database_bytes = archive_path.read_bytes()
-    if len(database_bytes) > MAX_MEMBER_SIZE:
-        raise BackupArchiveError("数据库快照超过备份大小限制。")
 
+def _write_archive(staged: Path, database: Path, asset_dir: Path, upload_dir: Path) -> None:
     file_entries: list[dict[str, Any]] = []
     with ZipFile(
-        archive_path,
-        "w",
+        staged,
+        "x",
         compression=ZIP_DEFLATED,
         compresslevel=6,
         allowZip64=True,
     ) as archive:
-        archive.writestr(DATABASE_PATH, database_bytes)
+        database_entry = _add_file(archive, database, DATABASE_PATH)
+        total = database_entry["size"]
         for prefix, root in (("assets", asset_dir), ("uploads", upload_dir)):
             for source_path in _iter_source_files(root):
+                if len(file_entries) + 3 > MAX_MEMBER_COUNT:
+                    raise BackupArchiveError("备份中的文件数量过多。")
                 relative = source_path.relative_to(root).as_posix()
-                file_entries.append(
-                    _add_file(archive, source_path, f"{prefix}/{relative}")
-                )
+                if total + source_path.stat().st_size > MAX_TOTAL_SIZE:
+                    raise BackupArchiveError("备份解压后的总体积过大。")
+                entry = _add_file(archive, source_path, f"{prefix}/{relative}")
+                total += entry["size"]
+                file_entries.append(entry)
 
         manifest = {
             "format": ARCHIVE_FORMAT,
             "version": ARCHIVE_VERSION,
             "created_at": db.utcnow().isoformat(),
-            "database": {
-                "path": DATABASE_PATH,
-                "size": len(database_bytes),
-                "sha256": _sha256_bytes(database_bytes),
-            },
+            "database": database_entry,
             "files": file_entries,
         }
         archive.writestr(
             MANIFEST_PATH,
             json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"),
         )
-    return archive_path
 
 
 def _validate_member_name(name: str) -> None:
@@ -291,11 +301,14 @@ def _safe_target(root: Path, relative: PurePosixPath) -> Path:
     return target
 
 
-def _restore_member(archive: ZipFile, archive_path: str, target: Path) -> None:
-    staged = target.with_name(f".{target.name}.restore-{uuid4().hex}.tmp")
-    with archive.open(archive_path, "r") as source, staged.open("xb") as destination:
-        shutil.copyfileobj(source, destination, length=1024 * 1024)
-    staged.replace(target)
+def _restore_member(archive: ZipFile, entry: dict[str, Any], target: Path) -> None:
+    # 这里只写入全新的临时目录。大小写不敏感的文件系统不能接受两个同名附件。
+    if target.exists():
+        raise BackupArchiveError(f"当前文件系统中有重复的备份路径：{entry['path']}")
+    with archive.open(entry["path"], "r") as source, target.open("xb") as destination:
+        size, digest = _copy_and_hash(source, destination)
+    if size != entry["size"] or digest != entry["sha256"]:
+        raise BackupArchiveError(f"解压后文件校验失败：{entry['path']}")
 
 
 def _stage_archive(
@@ -308,7 +321,7 @@ def _stage_archive(
     )
     staged_files: list[StagedFile] = []
     with ZipFile(archive_path, "r") as archive:
-        _restore_member(archive, DATABASE_PATH, database_path)
+        _restore_member(archive, validated.manifest["database"], database_path)
         for entry in validated.files:
             archive_name = entry["path"]
             prefix, relative_name = archive_name.split("/", 1)
@@ -316,7 +329,7 @@ def _stage_archive(
             staged_path = _safe_target(
                 staging_root, PurePosixPath(prefix) / relative_path
             )
-            _restore_member(archive, archive_name, staged_path)
+            _restore_member(archive, entry, staged_path)
             staged_files.append(
                 StagedFile(
                     prefix=prefix,
@@ -410,14 +423,33 @@ def restore_full_backup(
     backup_dir: Path,
     asset_dir: Path,
     upload_dir: Path,
+    keep_import: bool = False,
 ) -> RestoreResult:
     validated = validate_full_backup(archive_path)
     backup_dir.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=backup_dir, prefix=".restore-") as folder:
+        return _restore_validated(archive_path, validated, Path(folder), backup_dir=backup_dir,
+                                  asset_dir=asset_dir, upload_dir=upload_dir, keep_import=keep_import)
+
+
+def _restore_validated(
+    archive_path: Path,
+    validated: ValidatedArchive,
+    staging_root: Path,
+    *,
+    backup_dir: Path,
+    asset_dir: Path,
+    upload_dir: Path,
+    keep_import: bool,
+) -> RestoreResult:
     prepared = _stage_archive(
         archive_path,
         validated,
-        backup_dir / f"restore-stage-{uuid4().hex}",
+        staging_root / "restore",
     )
+    if keep_import:
+        # 仅接收已暂存的上传副本，不移动 CLI 传入的原文件。
+        archive_path.replace(backup_dir / f"imported-{uuid4().hex}.zip")
 
     safety_backup = create_full_backup(
         backup_dir=backup_dir,
@@ -430,7 +462,7 @@ def restore_full_backup(
     safety_prepared = _stage_archive(
         safety_backup,
         safety_validated,
-        backup_dir / f"rollback-stage-{uuid4().hex}",
+        staging_root / "rollback",
     )
 
     quarantined: list[QuarantinedFile] = []
